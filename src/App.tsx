@@ -128,6 +128,10 @@ export default function App() {
   const [moves, setMoves] = useState<PlayedMoveNode[]>([]);
   const [viewPly, setViewPly] = useState<number>(0);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+  const movesRef = useRef<PlayedMoveNode[]>([]);
+  const viewPlyRef = useRef<number>(0);
+  movesRef.current = moves;
+  viewPlyRef.current = viewPly;
 
   // Engine live analysis state
   const [engineLines, setEngineLines] = useState<EngineLine[]>([]);
@@ -177,7 +181,7 @@ export default function App() {
     if (!isBoardRoute) return;
     let cancelled = false;
     setIsEngineBusy(true);
-    analyzePosition(currentFen, { depth: 14, multiPV: 3 })
+    analyzePosition(currentFen, { depth: 11, multiPV: 3 })
       .then((analysis) => {
         if (cancelled) return;
         setEngineLines(analysis.lines);
@@ -352,10 +356,19 @@ export default function App() {
   const playMoveInWorkspace = useCallback(
     async (
       moveInput: { from: string; to: string; promotion?: string } | string,
-      opts?: { skipBotReply?: boolean; suppressAutoCoach?: boolean },
+      opts?: {
+        skipBotReply?: boolean;
+        suppressAutoCoach?: boolean;
+        explicitBaseMoves?: PlayedMoveNode[];
+        lessonOverride?: OpeningLesson | null;
+        routeOverride?: PageRoute;
+      },
     ): Promise<boolean> => {
-      const baseMoves = moves.slice(0, viewPly);
-      const baseFen = viewPly === 0 ? START_FEN : baseMoves[baseMoves.length - 1].fenAfter;
+      const activeRoute = opts?.routeOverride ?? route;
+      const lesson = opts?.lessonOverride !== undefined ? opts.lessonOverride : activeLesson;
+      const baseMoves = opts?.explicitBaseMoves ?? movesRef.current.slice(0, viewPlyRef.current);
+      const baseFen =
+        baseMoves.length === 0 ? START_FEN : baseMoves[baseMoves.length - 1].fenAfter;
       const probe = new Chess(baseFen);
 
       let played;
@@ -384,7 +397,7 @@ export default function App() {
       const fenAfter = probe.fen();
       const uci = `${played.from}${played.to}${played.promotion ?? ''}`;
       const newHistorySan = [...baseMoves.map((m) => m.san), played.san];
-      const bookLookup = activeLesson ? lookupLessonProgress(activeLesson, newHistorySan) : null;
+      const bookLookup = lesson ? lookupLessonProgress(lesson, newHistorySan) : null;
       const isBook = Boolean(bookLookup?.isOnBook);
       const stepNote = bookLookup?.currentNote;
 
@@ -410,23 +423,25 @@ export default function App() {
       };
 
       const nextMoves = [...baseMoves, newNode];
+      movesRef.current = nextMoves;
+      viewPlyRef.current = nextMoves.length;
       setMoves(nextMoves);
       setViewPly(nextMoves.length);
       setGameReview(null);
 
       saveStats((prev) => {
         const nextMastered =
-          activeLesson &&
+          lesson &&
           bookLookup?.isOnBook &&
           bookLookup.nextBookMoves.length === 0 &&
-          !prev.masteredIds.includes(activeLesson.id)
-            ? [...prev.masteredIds, activeLesson.id]
+          !prev.masteredIds.includes(lesson.id)
+            ? [...prev.masteredIds, lesson.id]
             : prev.masteredIds;
 
         const nextAcc = { ...prev.lineAccuracy };
-        if (activeLesson && bookLookup?.isOnBook) {
-          nextAcc[activeLesson.id] = Math.max(
-            nextAcc[activeLesson.id] ?? 0,
+        if (lesson && bookLookup?.isOnBook) {
+          nextAcc[lesson.id] = Math.max(
+            nextAcc[lesson.id] ?? 0,
             bookLookup.nextBookMoves.length === 0 ? 100 : Math.min(90, 55 + newHistorySan.length * 6),
           );
         }
@@ -438,89 +453,108 @@ export default function App() {
         };
       });
 
-      setIsEngineBusy(true);
-      let evalResult = undefined;
-      try {
-        const res = await evaluateMove(baseFen, uci, { depth: 14, isBook });
-        evalResult = res.evaluation;
-        if (evalResult.classification === 'blunder') {
-          playChessSound('blunder');
-        }
-        setMoves((curr) =>
-          curr.map((item) =>
-            item.id === newNode.id ? { ...item, evaluation: res.evaluation } : item,
-          ),
-        );
-        setWinPercentWhite(res.evaluation.winPercentAfter);
-        setEvalDisplay(res.evaluation.evalAfter);
-      } catch {
-        // ignore
-      } finally {
-        setIsEngineBusy(false);
-      }
-
-      const enrichedNode: PlayedMoveNode = { ...newNode, evaluation: evalResult };
-
-      if (settings.autoExplain && !opts?.suppressAutoCoach) {
-        const afterAnalysis = await analyzePosition(fenAfter, { depth: 12, multiPV: 3 }).catch(
-          () => null,
-        );
-        const ctx = buildCoachContext({
-          fen: fenAfter,
-          historySan: newHistorySan,
-          lastMoveNode: enrichedNode,
-          lines: afterAnalysis?.lines ?? engineLines,
-        });
-        const prompt =
-          isBook && stepNote
-            ? `Explain the move ${played.san} in this opening/gambit.`
-            : evalResult
-              ? `Explain my move ${played.san} (${evalResult.classification}, eval ${evalResult.evalBefore} -> ${evalResult.evalAfter}; best was ${evalResult.bestMoveSan}).`
-              : `Explain the move ${played.san}.`;
-
-        runCoachPrompt(prompt, { silentUserBubble: true, contextOverride: ctx });
-      }
-
-      // Robot auto-move opponent book reply when enabled in Settings
+      // Trigger bot/robot opponent move immediately without waiting for evaluation or AI
+      const userColor = orientation === 'white' ? 'w' : 'b';
       if (
-        route === 'study-board' &&
+        activeRoute === 'study-board' &&
         settings.robotAutoMove &&
-        activeLesson &&
         !opts?.skipBotReply &&
-        bookLookup?.isOnBook &&
-        bookLookup.nextBookMoves.length > 0 &&
-        probe.turn() !== activeLesson.color
+        !probe.isGameOver() &&
+        probe.turn() !== userColor
       ) {
-        const opponentPick =
-          bookLookup.nextBookMoves.find((n) => n.tag === 'mainline') ?? bookLookup.nextBookMoves[0];
-        setTimeout(() => {
-          playMoveInWorkspace(opponentPick.san, { skipBotReply: true, suppressAutoCoach: true });
-        }, 360);
-      }
-
-      // Vs Bot Mode
-      if (
-        route === 'vs-bot' &&
+        if (bookLookup?.isOnBook && bookLookup.nextBookMoves.length > 0) {
+          const opponentPick =
+            bookLookup.nextBookMoves.find((n) => n.tag === 'mainline') ?? bookLookup.nextBookMoves[0];
+          setTimeout(() => {
+            playMoveInWorkspace(opponentPick.san, {
+              skipBotReply: true,
+              suppressAutoCoach: true,
+              explicitBaseMoves: nextMoves,
+              lessonOverride: lesson,
+              routeOverride: activeRoute,
+            });
+          }, 260);
+        } else {
+          setIsBotThinking(true);
+          getEngineMove(fenAfter, { skillLevel: settings.botSkill, movetimeMs: 280 })
+            .then((botReply) =>
+              playMoveInWorkspace(botReply.moveUci, {
+                skipBotReply: true,
+                suppressAutoCoach: true,
+                explicitBaseMoves: nextMoves,
+                lessonOverride: lesson,
+                routeOverride: activeRoute,
+              }),
+            )
+            .catch(() => {})
+            .finally(() => setIsBotThinking(false));
+        }
+      } else if (
+        activeRoute === 'vs-bot' &&
         !opts?.skipBotReply &&
         !probe.isGameOver() &&
         probe.turn() === botColor
       ) {
         setIsBotThinking(true);
-        try {
-          const botReply = await getEngineMove(fenAfter, {
-            skillLevel: settings.botSkill,
-            movetimeMs: 450,
-          });
-          await playMoveInWorkspace(botReply.moveUci, {
-            skipBotReply: true,
-            suppressAutoCoach: true,
-          });
-        } catch {
-          // ignore
-        } finally {
-          setIsBotThinking(false);
-        }
+        getEngineMove(fenAfter, { skillLevel: settings.botSkill, movetimeMs: 320 })
+          .then((botReply) =>
+            playMoveInWorkspace(botReply.moveUci, {
+              skipBotReply: true,
+              suppressAutoCoach: true,
+              explicitBaseMoves: nextMoves,
+              lessonOverride: lesson,
+              routeOverride: activeRoute,
+            }),
+          )
+          .catch(() => {})
+          .finally(() => setIsBotThinking(false));
       }
+
+      // Run fast move evaluation & AI Coach in parallel without blocking the board
+      setIsEngineBusy(true);
+      evaluateMove(baseFen, uci, { depth: 11, isBook })
+        .then((res) => {
+          const evalResult = res.evaluation;
+          if (evalResult.classification === 'blunder') {
+            playChessSound('blunder');
+          }
+          setMoves((curr) =>
+            curr.map((item) =>
+              item.id === newNode.id ? { ...item, evaluation: evalResult } : item,
+            ),
+          );
+          setWinPercentWhite(evalResult.winPercentAfter);
+          setEvalDisplay(evalResult.evalAfter);
+
+          if (settings.autoExplain && !opts?.suppressAutoCoach) {
+            const enrichedNode: PlayedMoveNode = { ...newNode, evaluation: evalResult };
+            const ctx = buildCoachContext({
+              fen: fenAfter,
+              historySan: newHistorySan,
+              lastMoveNode: enrichedNode,
+              lines: evalResult.topLines,
+            });
+            const prompt =
+              isBook && stepNote
+                ? `Explain ${played.san} in this opening/gambit.`
+                : `Evaluate ${played.san} (${evalResult.classification}, ${evalResult.evalBefore} -> ${evalResult.evalAfter}; best: ${evalResult.bestMoveSan}).`;
+            runCoachPrompt(prompt, { silentUserBubble: true, contextOverride: ctx });
+          }
+        })
+        .catch(() => {
+          if (settings.autoExplain && !opts?.suppressAutoCoach) {
+            const ctx = buildCoachContext({
+              fen: fenAfter,
+              historySan: newHistorySan,
+              lastMoveNode: newNode,
+            });
+            runCoachPrompt(`Explain ${played.san}.`, {
+              silentUserBubble: true,
+              contextOverride: ctx,
+            });
+          }
+        })
+        .finally(() => setIsEngineBusy(false));
 
       return true;
     },
@@ -528,15 +562,13 @@ export default function App() {
       activeLesson,
       botColor,
       buildCoachContext,
-      engineLines,
-      moves,
+      orientation,
       route,
       runCoachPrompt,
       saveStats,
       settings.autoExplain,
       settings.botSkill,
       settings.robotAutoMove,
-      viewPly,
     ],
   );
 
@@ -544,6 +576,8 @@ export default function App() {
     setActiveLesson(lesson);
     setShowReviewPanel(false);
     setRoute('study-board');
+    movesRef.current = [];
+    viewPlyRef.current = 0;
     setMoves([]);
     setViewPly(0);
     setGameReview(null);
@@ -564,25 +598,46 @@ export default function App() {
     if (settings.robotAutoMove && lesson.color === 'b' && lesson.tree.length > 0) {
       const firstWhite = lesson.tree.find((n) => n.tag === 'mainline') ?? lesson.tree[0];
       setTimeout(() => {
-        playMoveInWorkspace(firstWhite.san, { skipBotReply: true, suppressAutoCoach: true });
-      }, 350);
+        playMoveInWorkspace(firstWhite.san, {
+          skipBotReply: true,
+          suppressAutoCoach: true,
+          explicitBaseMoves: [],
+          lessonOverride: lesson,
+          routeOverride: 'study-board',
+        });
+      }, 280);
     }
   };
 
   const resetBoard = () => {
+    movesRef.current = [];
+    viewPlyRef.current = 0;
     setMoves([]);
     setViewPly(0);
     setGameReview(null);
     if (route === 'vs-bot' && botColor === 'w') {
       setIsBotThinking(true);
-      getEngineMove(START_FEN, { skillLevel: settings.botSkill, movetimeMs: 400 })
-        .then((res) => playMoveInWorkspace(res.moveUci, { skipBotReply: true, suppressAutoCoach: true }))
+      getEngineMove(START_FEN, { skillLevel: settings.botSkill, movetimeMs: 320 })
+        .then((res) =>
+          playMoveInWorkspace(res.moveUci, {
+            skipBotReply: true,
+            suppressAutoCoach: true,
+            explicitBaseMoves: [],
+            routeOverride: 'vs-bot',
+          }),
+        )
         .finally(() => setIsBotThinking(false));
     } else if (route === 'study-board' && settings.robotAutoMove && activeLesson?.color === 'b' && activeLesson.tree.length > 0) {
       const firstWhite = activeLesson.tree.find((n) => n.tag === 'mainline') ?? activeLesson.tree[0];
       setTimeout(() => {
-        playMoveInWorkspace(firstWhite.san, { skipBotReply: true, suppressAutoCoach: true });
-      }, 300);
+        playMoveInWorkspace(firstWhite.san, {
+          skipBotReply: true,
+          suppressAutoCoach: true,
+          explicitBaseMoves: [],
+          lessonOverride: activeLesson,
+          routeOverride: 'study-board',
+        });
+      }, 280);
     }
   };
 
@@ -689,8 +744,12 @@ export default function App() {
     setRoute(target);
     if (target === 'vs-bot') {
       setActiveLesson(null);
+      movesRef.current = [];
+      viewPlyRef.current = 0;
       setMoves([]);
       setViewPly(0);
+      setBotColor('b');
+      setOrientation('white');
       setCoachMessages([]);
     }
   };
@@ -763,6 +822,8 @@ export default function App() {
                 setOrientation('white');
                 if (route === 'vs-bot') {
                   setBotColor('b');
+                  movesRef.current = [];
+                  viewPlyRef.current = 0;
                   setMoves([]);
                   setViewPly(0);
                 }
@@ -781,8 +842,22 @@ export default function App() {
                 setOrientation('black');
                 if (route === 'vs-bot') {
                   setBotColor('w');
+                  movesRef.current = [];
+                  viewPlyRef.current = 0;
                   setMoves([]);
                   setViewPly(0);
+                  setIsBotThinking(true);
+                  getEngineMove(START_FEN, { skillLevel: settings.botSkill, movetimeMs: 320 })
+                    .then((res) =>
+                      playMoveInWorkspace(res.moveUci, {
+                        skipBotReply: true,
+                        suppressAutoCoach: true,
+                        explicitBaseMoves: [],
+                        routeOverride: 'vs-bot',
+                      }),
+                    )
+                    .catch(() => {})
+                    .finally(() => setIsBotThinking(false));
                 }
               }}
               className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${

@@ -152,8 +152,8 @@ export default async function handler(req: Request): Promise<Response> {
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents,
               generationConfig: {
-                temperature: 0.3,
-                maxOutputTokens: 260,
+                temperature: 0.2,
+                maxOutputTokens: 180,
               },
             }),
           });
