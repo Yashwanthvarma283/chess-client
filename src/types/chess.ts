@@ -1,0 +1,162 @@
+export type MoveClassification =
+  | 'book'
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'blunder';
+
+export interface EngineScore {
+  type: 'cp' | 'mate';
+  value: number;
+}
+
+export interface EngineLine {
+  multipv: number;
+  score: EngineScore;
+  winPercentWhite: number;
+  evalDisplay: string;
+  pvUci: string[];
+  pvSan: string[];
+}
+
+export interface MoveEvalResult {
+  moveSan: string;
+  moveUci: string;
+  from: string;
+  to: string;
+  classification: MoveClassification;
+  winPercentBefore: number;
+  winPercentAfter: number;
+  winPercentLoss: number;
+  evalBefore: string;
+  evalAfter: string;
+  bestMoveUci: string;
+  bestMoveSan: string;
+  bestMoveFrom: string;
+  bestMoveTo: string;
+  topLines: EngineLine[];
+}
+
+export interface PositionAnalysis {
+  fen: string;
+  depth: number;
+  bestMoveUci: string;
+  bestMoveSan: string;
+  evalDisplay: string;
+  winPercentWhite: number;
+  lines: EngineLine[];
+  isGameOver: boolean;
+}
+
+export interface PlayedMoveNode {
+  id: string;
+  ply: number;
+  moveNumber: number;
+  color: 'w' | 'b';
+  san: string;
+  uci: string;
+  from: string;
+  to: string;
+  fenBefore: string;
+  fenAfter: string;
+  evaluation?: MoveEvalResult;
+  isBook?: boolean;
+  stepNote?: string;
+}
+
+export interface OpeningMoveNode {
+  san: string;
+  note: string;
+  tag?: 'mainline' | 'trap' | 'refutation' | 'sideline';
+  children?: OpeningMoveNode[];
+}
+
+export interface OpeningLesson {
+  id: string;
+  eco: string;
+  name: string;
+  category: 'gambit' | 'e4' | 'd4' | 'flank' | 'defense';
+  color: 'w' | 'b';
+  difficulty: 'Beginner' | 'Intermediate' | 'Advanced';
+  summary: string;
+  keyIdeas: string[];
+  trapsToKnow: string[];
+  tree: OpeningMoveNode[];
+}
+
+export interface CoachMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  model?: string;
+  fen?: string;
+  moveSan?: string;
+  timestamp: number;
+}
+
+export interface TimeControl {
+  label: string;
+  initialSeconds: number;
+  incrementSeconds: number;
+}
+
+export interface RoomPlayer {
+  id: string;
+  name: string;
+  color: 'w' | 'b';
+  connected: boolean;
+}
+
+export interface RoomChatMessage {
+  id: string;
+  sender: string;
+  color?: 'w' | 'b' | 'system';
+  text: string;
+  timestamp: number;
+}
+
+export interface RoomPublicState {
+  code: string;
+  mode: 'standard' | 'friendly';
+  timeControl: TimeControl;
+  status: 'waiting' | 'playing' | 'finished';
+  fen: string;
+  turn: 'w' | 'b';
+  moves: Array<{ san: string; uci: string; fen: string; color: 'w' | 'b' }>;
+  players: {
+    w: RoomPlayer | null;
+    b: RoomPlayer | null;
+  };
+  clocks: {
+    wMs: number;
+    bMs: number;
+  };
+  result: '1-0' | '0-1' | '1/2-1/2' | null;
+  resultReason: string | null;
+  drawOfferBy: 'w' | 'b' | null;
+  takebackOfferBy: 'w' | 'b' | null;
+  rematchVotes: ('w' | 'b')[];
+  chat: RoomChatMessage[];
+}
+
+export interface GameReviewResult {
+  moves: Array<
+    MoveEvalResult & {
+      ply: number;
+      moveNumber: number;
+      color: 'w' | 'b';
+      fenBefore: string;
+      fenAfter: string;
+    }
+  >;
+  whiteAccuracy: number;
+  blackAccuracy: number;
+  summary: {
+    white: Record<string, number>;
+    black: Record<string, number>;
+  };
+}
