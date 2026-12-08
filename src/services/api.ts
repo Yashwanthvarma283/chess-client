@@ -106,15 +106,28 @@ export async function streamCoachChat(params: {
   onMeta?: (meta: { model: string }) => void;
   onDone?: (meta: { model: string }) => void;
 }): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/coach/chat`, {
+  const payload = JSON.stringify({
+    context: params.context,
+    messages: params.messages,
+  });
+
+  // Prefer same-origin Vercel Edge Function (/api/coach/chat) for fastest latency;
+  // fall back to Railway API_BASE if same-origin returns 404/405/500 (e.g. key only on Railway).
+  let res = await fetch('/api/coach/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      context: params.context,
-      messages: params.messages,
-    }),
+    body: payload,
     signal: params.signal,
   });
+
+  if (!res.ok && API_BASE && [404, 405, 500].includes(res.status)) {
+    res = await fetch(`${API_BASE}/api/coach/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: params.signal,
+    });
+  }
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'AI Coach request failed' }));

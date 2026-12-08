@@ -32,6 +32,103 @@ const GAMBIT_PROMPTS = [
   'Show key trap',
 ];
 
+const SECTION_STYLE: Record<string, { label: string; badgeClass: string }> = {
+  VERDICT: {
+    label: 'Verdict',
+    badgeClass: 'bg-[var(--bg-container-highest)] text-[var(--accent-primary)]',
+  },
+  IDEA: {
+    label: 'Idea',
+    badgeClass: 'bg-[var(--bg-container-highest)] text-[var(--text-primary)]',
+  },
+  WATCH: {
+    label: 'Watch',
+    badgeClass: 'bg-[var(--accent-secondary-container)] text-[var(--accent-on-secondary-container)]',
+  },
+  NEXT: {
+    label: 'Next',
+    badgeClass: 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]',
+  },
+};
+
+function cleanMarkdown(text: string): string {
+  return text.replace(/\*\*/g, '').replace(/`/g, '').trim();
+}
+
+function StructuredCoachBody({
+  content,
+  isStreaming,
+  onPlaySuggestedMove,
+}: {
+  content: string;
+  isStreaming: boolean;
+  onPlaySuggestedMove?: (uciOrSan: string) => void;
+}) {
+  if (!content) {
+    return <p className="text-sm text-[var(--text-secondary)]">{isStreaming ? 'Thinking...' : ''}</p>;
+  }
+
+  const lines = content
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const structured = lines
+    .map((line) => {
+      const m = line.match(/^(VERDICT|IDEA|WATCH|NEXT)\s*:\s*(.+)$/i);
+      if (!m) return null;
+      return { key: m[1].toUpperCase(), text: cleanMarkdown(m[2]) };
+    })
+    .filter((item): item is { key: string; text: string } => item !== null);
+
+  if (structured.length === 0) {
+    return (
+      <p className="text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+        {cleanMarkdown(content)}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 pt-0.5">
+      {structured.map((item, idx) => {
+        const meta = SECTION_STYLE[item.key] ?? SECTION_STYLE.IDEA;
+        const nextMoveMatch =
+          item.key === 'NEXT'
+            ? item.text.match(/^(?:\d+\.{1,3}\s*)?(O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)/)
+            : null;
+        const suggestedSan = nextMoveMatch ? nextMoveMatch[1] : null;
+
+        return (
+          <div
+            key={`${item.key}-${idx}`}
+            className="flex items-start gap-2 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] px-2.5 py-1.5"
+          >
+            <span
+              className={`mt-0.5 shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide ${meta.badgeClass}`}
+            >
+              {meta.label}
+            </span>
+            <p className="flex-1 text-[13px] leading-snug text-[var(--text-primary)]">
+              {item.text}
+            </p>
+            {suggestedSan && onPlaySuggestedMove && (
+              <button
+                type="button"
+                onClick={() => onPlaySuggestedMove(suggestedSan)}
+                className="shrink-0 rounded px-2 py-0.5 font-mono text-[11px] font-bold bg-[var(--bg-container-highest)] text-[var(--accent-primary)] border border-[var(--accent-primary)] hover:opacity-90 transition"
+                title={`Play ${suggestedSan}`}
+              >
+                Play {suggestedSan}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AiCoachPanel({
   messages,
   isStreaming,
@@ -250,9 +347,11 @@ export function AiCoachPanel({
                     </span>
                   )}
                 </div>
-                <p className="text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
-                  {msg.content || (isStreaming ? 'Thinking...' : '')}
-                </p>
+                <StructuredCoachBody
+                  content={msg.content}
+                  isStreaming={isStreaming}
+                  onPlaySuggestedMove={onPlaySuggestedMove}
+                />
               </div>
             ),
           )
