@@ -16,37 +16,36 @@ export function EvalBar({
 
   return (
     <div
-      className="relative flex h-full w-7 shrink-0 flex-col overflow-hidden rounded-md border border-stone-700/80 bg-[#262421] select-none shadow-inner"
+      className="relative flex h-full w-7 shrink-0 flex-col overflow-hidden rounded border border-[var(--border-subtle)] bg-[#191D16] select-none"
       title={`Evaluation: ${evalDisplay} (White win%: ${winPercentWhite.toFixed(1)}%)`}
     >
       {flipped ? (
         <>
           <div
-            className="w-full bg-[#e8e6e1] transition-all duration-300 ease-out"
+            className="w-full bg-[#EEEED2] transition-all duration-300 ease-out"
             style={{ height: `${clampedWhite}%` }}
           />
-          <div className="flex-1 w-full bg-[#22201d] transition-all duration-300 ease-out" />
+          <div className="flex-1 w-full bg-[#22261E] transition-all duration-300 ease-out" />
         </>
       ) : (
         <>
           <div
-            className="w-full bg-[#22201d] transition-all duration-300 ease-out"
+            className="w-full bg-[#22261E] transition-all duration-300 ease-out"
             style={{ height: `${100 - clampedWhite}%` }}
           />
-          <div className="flex-1 w-full bg-[#e8e6e1] transition-all duration-300 ease-out" />
+          <div className="flex-1 w-full bg-[#EEEED2] transition-all duration-300 ease-out" />
         </>
       )}
 
-      {/* Score readout pinned to winning side */}
       <span
         className={`pointer-events-none absolute left-0 right-0 text-center font-mono text-[10px] font-bold tracking-tight ${
           flipped
             ? whiteWinning
-              ? 'top-1 text-stone-900'
-              : 'bottom-1 text-stone-100'
+              ? 'top-1 text-[#191D16]'
+              : 'bottom-1 text-[#E1E4D9]'
             : whiteWinning
-              ? 'bottom-1 text-stone-900'
-              : 'top-1 text-stone-100'
+              ? 'bottom-1 text-[#191D16]'
+              : 'top-1 text-[#E1E4D9]'
         }`}
       >
         {evalDisplay.replace('+', '')}
@@ -54,7 +53,7 @@ export function EvalBar({
 
       {isEvaluating && (
         <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex justify-center">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[#81B64C] animate-ping" />
         </span>
       )}
     </div>

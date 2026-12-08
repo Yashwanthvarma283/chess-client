@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Send, Sparkles, Square, Zap, ArrowRight } from 'lucide-react';
+import { ArrowRight, Bot, Sparkles, Square, Zap } from 'lucide-react';
 import { ClassificationBadge } from './ClassificationBadge';
-import type {
-  CoachMessage,
-  EngineLine,
-  MoveEvalResult,
-} from '../types/chess';
+import type { CoachMessage, EngineLine, MoveEvalResult } from '../types/chess';
 
 interface AiCoachPanelProps {
   messages: CoachMessage[];
@@ -20,13 +16,20 @@ interface AiCoachPanelProps {
   isEngineBusy: boolean;
   openingLabel?: string;
   isOnBook?: boolean;
+  isGambitMode?: boolean;
+  moveCountLabel?: string;
 }
 
-const QUICK_PROMPTS = [
-  'Explain this position & move',
-  "Why is Stockfish's top move best?",
-  "What is my middlegame plan?",
-  'What traps should I watch for?',
+const OPENING_PROMPTS = [
+  'Why this move?',
+  'Show main plan',
+  'Best response?',
+];
+
+const GAMBIT_PROMPTS = [
+  'Show sacrifice compensation',
+  'What if declined?',
+  'Show key trap',
 ];
 
 export function AiCoachPanel({
@@ -42,6 +45,8 @@ export function AiCoachPanel({
   isEngineBusy,
   openingLabel,
   isOnBook,
+  isGambitMode = false,
+  moveCountLabel,
 }: AiCoachPanelProps) {
   const [input, setInput] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -58,59 +63,80 @@ export function AiCoachPanel({
     onSendMessage(trimmed);
   };
 
+  const quickPrompts = isGambitMode ? GAMBIT_PROMPTS : OPENING_PROMPTS;
+
   return (
-    <div className="flex h-full min-h-[540px] flex-col overflow-hidden rounded-xl border border-stone-800 bg-[#1e1c18] shadow-xl">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-stone-800 bg-[#24211c] px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            <Bot className="h-4 w-4" />
+    <aside
+      aria-label="AI Chess Coach"
+      className="flex h-full min-h-[580px] flex-col justify-between overflow-hidden rounded-lg bg-[var(--bg-container)] border border-[var(--border-subtle)]"
+    >
+      {/* Coach Header */}
+      <div className="p-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center ${
+              isGambitMode
+                ? 'bg-[var(--accent-secondary)] text-[#191D16]'
+                : 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+            }`}
+          >
+            <Bot className="h-5 w-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-stone-100">AI Grandmaster Coach</h2>
-              <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400">
-                Stockfish Grounded
-              </span>
-            </div>
-            {openingLabel && (
-              <p className="text-[11px] text-stone-400 truncate max-w-[230px]">
-                {openingLabel}
-                {typeof isOnBook === 'boolean' && (
-                  <span className={`ml-1.5 ${isOnBook ? 'text-amber-400' : 'text-sky-400'}`}>
-                    • {isOnBook ? 'Book' : 'Custom Line'}
-                  </span>
-                )}
-              </p>
-            )}
+          <div className="flex flex-col min-w-0">
+            <h2 className="font-headline text-lg font-semibold text-[var(--text-primary)] truncate">
+              {isGambitMode ? 'AI Gambit Coach' : 'AI Chess Coach'}
+            </h2>
+            <span
+              className={`text-xs truncate ${
+                isGambitMode ? 'text-[var(--accent-secondary)]' : 'text-[var(--accent-primary)]'
+              }`}
+            >
+              {openingLabel || 'Stockfish 19 Grounded'}
+              {typeof isOnBook === 'boolean' && (
+                <span className="ml-1.5 opacity-85">• {isOnBook ? 'Book' : 'Custom Line'}</span>
+              )}
+            </span>
           </div>
         </div>
 
-        <label
-          className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-800/70 px-2.5 py-1 text-[11px] text-stone-300 hover:border-stone-600"
-          title="Automatically ask AI Coach to explain each move you make"
-        >
-          <input
-            type="checkbox"
-            checked={autoExplain}
-            onChange={(e) => onToggleAutoExplain(e.target.checked)}
-            className="accent-emerald-500"
-          />
-          <Zap className="h-3 w-3 text-amber-400" />
-          <span>Auto</span>
-        </label>
+        <div className="flex items-center gap-2 shrink-0">
+          {moveCountLabel && (
+            <span
+              className={`px-2 py-1 rounded-sm font-mono text-xs ${
+                isGambitMode
+                  ? 'bg-[var(--accent-secondary-container)] text-[var(--accent-on-secondary-container)]'
+                  : 'bg-[var(--bg-container-high)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {moveCountLabel}
+            </span>
+          )}
+          <label
+            className="flex cursor-pointer items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] px-2 py-1 text-[11px] font-semibold text-[var(--text-primary)]"
+            title="Automatically explain every move you make"
+          >
+            <input
+              type="checkbox"
+              checked={autoExplain}
+              onChange={(e) => onToggleAutoExplain(e.target.checked)}
+              className="accent-[#81B64C]"
+            />
+            <Zap className="h-3 w-3 text-[var(--accent-secondary)]" />
+            <span>Auto</span>
+          </label>
+        </div>
       </div>
 
-      {/* Live Engine Verdict + Top Lines */}
-      <div className="border-b border-stone-800/90 bg-[#191714] px-3.5 py-2.5 space-y-2">
+      {/* Live Stockfish Verdict & Top Lines */}
+      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-container-low)] px-3.5 py-2.5 space-y-2">
         {lastEvaluation && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-800 bg-[#23201b] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--bg-container-high)] border border-[var(--border-subtle)] px-3 py-1.5">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-sm font-bold text-stone-100">
+              <span className="font-mono text-sm font-bold text-[var(--text-primary)]">
                 {lastEvaluation.moveSan}
               </span>
               <ClassificationBadge classification={lastEvaluation.classification} />
-              <span className="font-mono text-[11px] text-stone-400">
+              <span className="font-mono text-xs text-[var(--text-secondary)]">
                 {lastEvaluation.evalBefore} → {lastEvaluation.evalAfter}
               </span>
             </div>
@@ -120,7 +146,7 @@ export function AiCoachPanel({
               onPlaySuggestedMove && (
                 <button
                   onClick={() => onPlaySuggestedMove(lastEvaluation.bestMoveUci)}
-                  className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25 transition"
+                  className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition"
                 >
                   <span>Best: {lastEvaluation.bestMoveSan}</span>
                   <ArrowRight className="h-3 w-3" />
@@ -130,45 +156,45 @@ export function AiCoachPanel({
         )}
 
         <div className="space-y-1">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <span>Stockfish 19 Top Lines</span>
-            {isEngineBusy && <span className="text-emerald-400 animate-pulse">Calculating...</span>}
+            {isEngineBusy && (
+              <span className="text-[var(--accent-primary)] animate-pulse">Analyzing...</span>
+            )}
           </div>
           {engineLines.length === 0 ? (
-            <p className="text-xs text-stone-500">Make a move or wait for engine evaluation...</p>
+            <p className="text-xs text-[var(--text-muted)]">Play a move to evaluate...</p>
           ) : (
             <div className="space-y-1">
               {engineLines.slice(0, 3).map((line) => (
                 <div
                   key={line.multipv}
-                  className="flex items-center gap-2 rounded bg-stone-900/70 px-2 py-1 text-xs"
+                  className="flex items-center gap-2 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] px-2 py-1 text-xs"
                 >
                   <span
-                    className={`w-12 shrink-0 rounded px-1 py-0.5 text-center font-mono text-[11px] font-bold ${
+                    className={`w-12 shrink-0 rounded-sm px-1 py-0.5 text-center font-mono text-[11px] font-bold ${
                       line.winPercentWhite >= 52
-                        ? 'bg-stone-200 text-stone-900'
+                        ? 'bg-[#EEEED2] text-[#191D16]'
                         : line.winPercentWhite <= 48
-                          ? 'bg-stone-700 text-stone-100'
-                          : 'bg-stone-800 text-stone-300'
+                          ? 'bg-[#272B24] text-[#E1E4D9]'
+                          : 'bg-[var(--bg-container-highest)] text-[var(--text-primary)]'
                     }`}
                   >
                     {line.evalDisplay}
                   </span>
-                  <div className="flex flex-1 items-center gap-1.5 overflow-x-auto font-mono text-[11px] text-stone-300 whitespace-nowrap">
+                  <div className="flex flex-1 items-center gap-1.5 overflow-x-auto font-mono text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
                     {line.pvSan.slice(0, 6).map((san, idx) =>
                       idx === 0 && onPlaySuggestedMove ? (
                         <button
                           key={`${line.multipv}-${idx}`}
                           onClick={() => onPlaySuggestedMove(line.pvUci[0] || san)}
-                          className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300 hover:bg-emerald-500/30 transition"
-                          title="Click to play this engine move"
+                          className="rounded-sm bg-[var(--bg-container-highest)] px-1.5 py-0.5 font-semibold text-[var(--accent-primary)] hover:underline transition"
+                          title="Play Stockfish suggestion"
                         >
                           {san}
                         </button>
                       ) : (
-                        <span key={`${line.multipv}-${idx}`} className="text-stone-400">
-                          {san}
-                        </span>
+                        <span key={`${line.multipv}-${idx}`}>{san}</span>
                       ),
                     )}
                   </div>
@@ -179,90 +205,109 @@ export function AiCoachPanel({
         </div>
       </div>
 
-      {/* Chat Messages */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      {/* Chat Thread */}
+      <div className="flex-1 p-4 flex flex-col gap-3 overflow-y-auto max-h-[400px]">
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center px-4 py-8 text-stone-400">
-            <Sparkles className="h-8 w-8 text-emerald-400/70 mb-2" />
-            <p className="text-sm font-medium text-stone-200">Your AI Chess Coach is ready</p>
-            <p className="mt-1 text-xs text-stone-400 max-w-xs">
-              Step through an opening or gambit, play any custom move, or ask a question below.
-              Every answer is backed by live Stockfish lines.
+          <div className="flex h-full flex-col items-center justify-center text-center px-4 py-8 text-[var(--text-secondary)]">
+            <Sparkles className="h-8 w-8 text-[var(--accent-primary)] mb-2 opacity-80" />
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Your AI Coach is ready
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)] max-w-xs">
+              Make any opening, gambit, or custom move on the board and get instant Stockfish-backed coaching.
             </p>
           </div>
         ) : (
-          messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
-            >
+          messages.map((msg) =>
+            msg.role === 'user' ? (
               <div
-                className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap ${
-                  msg.role === 'user'
-                    ? 'bg-emerald-600/25 border border-emerald-500/35 text-stone-100'
-                    : 'bg-[#26231f] border border-stone-800 text-stone-200'
-                }`}
+                key={msg.id}
+                className="p-3 rounded-md bg-[var(--bg-container-low)] border border-[var(--border-subtle)] flex flex-col gap-1 self-end max-w-[88%]"
               >
-                {msg.content || (isStreaming ? 'Thinking...' : '')}
-              </div>
-              {msg.role === 'assistant' && msg.model && (
-                <span className="mt-1 px-1 text-[10px] text-stone-500">
-                  {msg.model}
-                  {msg.moveSan ? ` • on ${msg.moveSan}` : ''}
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  YOU
                 </span>
-              )}
-            </div>
-          ))
+                <p className="text-sm text-[var(--text-primary)] whitespace-pre-wrap">
+                  {msg.content}
+                </p>
+              </div>
+            ) : (
+              <div
+                key={msg.id}
+                className="p-3 rounded-md bg-[var(--bg-container-high)] border border-[var(--border-subtle)] flex flex-col gap-1"
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      isGambitMode ? 'text-[var(--accent-secondary)]' : 'text-[var(--accent-primary)]'
+                    }`}
+                  >
+                    Coach{msg.moveSan ? ` · ${msg.moveSan}` : ''}
+                  </span>
+                  {msg.model && (
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {msg.model}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+                  {msg.content || (isStreaming ? 'Thinking...' : '')}
+                </p>
+              </div>
+            ),
+          )
         )}
         <div ref={bottomRef} />
       </div>
 
-      {/* Quick Prompt Chips */}
-      <div className="flex gap-1.5 overflow-x-auto border-t border-stone-800/80 bg-[#1a1815] px-3 py-2">
-        {QUICK_PROMPTS.map((q) => (
-          <button
-            key={q}
-            disabled={isStreaming}
-            onClick={() => onSendMessage(q)}
-            className="shrink-0 rounded-full border border-stone-700/80 bg-stone-800/70 px-2.5 py-1 text-[11px] text-stone-300 hover:border-emerald-500/50 hover:text-emerald-300 disabled:opacity-40 transition"
-          >
-            {q}
-          </button>
-        ))}
-      </div>
+      {/* Quick Prompts + Chat Input */}
+      <div className="p-3.5 border-t border-[var(--border-subtle)] flex flex-col gap-2.5 bg-[var(--bg-container-low)]">
+        <div className="flex flex-wrap gap-1.5">
+          {quickPrompts.map((q) => (
+            <button
+              key={q}
+              type="button"
+              disabled={isStreaming}
+              onClick={() => onSendMessage(q)}
+              className="px-3 py-1 rounded-full bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[11px] font-semibold disabled:opacity-40 transition"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
 
-      {/* Input */}
-      <form
-        onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-stone-800 bg-[#221f1b] p-3"
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about this move, gambit trap, or custom idea..."
-          className="flex-1 rounded-lg border border-stone-700 bg-[#161512] px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none"
-        />
-        {isStreaming ? (
-          <button
-            type="button"
-            onClick={onStopStream}
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-600/80 text-white hover:bg-rose-500 transition"
-            title="Stop response"
-          >
-            <Square className="h-3.5 w-3.5 fill-current" />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-40 transition"
-            title="Send to AI Coach"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        )}
-      </form>
-    </div>
+        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={
+              isGambitMode
+                ? 'Ask about gambit traps or refutations...'
+                : 'Ask AI Coach about any move or plan...'
+            }
+            className="flex-1 px-3 py-2 rounded bg-[var(--bg-container-highest)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none text-sm"
+          />
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={onStopStream}
+              className="px-3 py-2 rounded bg-rose-600 text-white hover:bg-rose-500 font-semibold text-sm inline-flex items-center"
+              title="Stop response"
+            >
+              <Square className="h-4 w-4 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="px-4 py-2 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 font-semibold text-sm disabled:opacity-40 transition"
+            >
+              Ask
+            </button>
+          )}
+        </form>
+      </div>
+    </aside>
   );
 }

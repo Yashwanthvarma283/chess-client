@@ -10,9 +10,18 @@ export interface BoardArrow {
   color: string;
 }
 
+export type BoardTheme = 'green' | 'wood' | 'slate';
+
+const BOARD_THEMES: Record<BoardTheme, { light: string; dark: string }> = {
+  green: { light: '#EEEED2', dark: '#769656' },
+  wood: { light: '#F0D9B5', dark: '#B58863' },
+  slate: { light: '#DEE3E6', dark: '#8CA2AD' },
+};
+
 interface ChessWorkspaceBoardProps {
   fen: string;
   orientation?: 'white' | 'black';
+  boardTheme?: BoardTheme;
   interactive?: boolean;
   allowedTurn?: 'w' | 'b' | 'both';
   lastMove?: {
@@ -30,6 +39,7 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 export function ChessWorkspaceBoard({
   fen,
   orientation = 'white',
+  boardTheme = 'green',
   interactive = true,
   allowedTurn = 'both',
   lastMove,
@@ -80,8 +90,8 @@ export function ChessWorkspaceBoard({
     const styles: Record<string, React.CSSProperties> = {};
 
     if (lastMove) {
-      styles[lastMove.from] = { backgroundColor: 'rgba(245, 196, 81, 0.34)' };
-      styles[lastMove.to] = { backgroundColor: 'rgba(245, 196, 81, 0.44)' };
+      styles[lastMove.from] = { backgroundColor: 'rgba(186, 202, 43, 0.55)' };
+      styles[lastMove.to] = { backgroundColor: 'rgba(186, 202, 43, 0.72)' };
     }
 
     if (selectedSquare) {
@@ -208,7 +218,7 @@ export function ChessWorkspaceBoard({
   return (
     <div ref={containerRef} className="relative flex w-full items-center justify-center">
       <div
-        className="relative overflow-hidden rounded-lg border border-stone-700/80 shadow-2xl"
+        className="relative overflow-hidden rounded border-2 border-[var(--border-subtle)]"
         style={{ width: boardWidth, height: boardWidth }}
       >
         <Chessboard
@@ -221,9 +231,9 @@ export function ChessWorkspaceBoard({
           onSquareClick={handleSquareClick}
           customSquareStyles={customSquareStyles}
           customArrows={customArrows}
-          customDarkSquareStyle={{ backgroundColor: '#769656' }}
-          customLightSquareStyle={{ backgroundColor: '#eeeed2' }}
-          animationDuration={150}
+          customDarkSquareStyle={{ backgroundColor: BOARD_THEMES[boardTheme].dark }}
+          customLightSquareStyle={{ backgroundColor: BOARD_THEMES[boardTheme].light }}
+          animationDuration={180}
         />
 
         {/* Classification badge on destination square */}

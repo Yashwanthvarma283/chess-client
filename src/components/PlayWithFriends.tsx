@@ -11,7 +11,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { ChessWorkspaceBoard } from './ChessWorkspaceBoard';
+import { ChessWorkspaceBoard, type BoardTheme } from './ChessWorkspaceBoard';
 import { playChessSound } from '../utils/sounds';
 import type { RoomPublicState, TimeControl } from '../types/chess';
 
@@ -33,10 +33,15 @@ function formatClock(ms: number): string {
 
 interface PlayWithFriendsProps {
   initialRoomCode?: string;
+  boardTheme?: BoardTheme;
   onReviewGame: (movesSan: string[], playersLabel: string) => void;
 }
 
-export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFriendsProps) {
+export function PlayWithFriends({
+  initialRoomCode,
+  boardTheme = 'green',
+  onReviewGame,
+}: PlayWithFriendsProps) {
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
 
@@ -194,22 +199,22 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
   if (!room) {
     return (
       <div className="mx-auto max-w-4xl space-y-5">
-        <div className="rounded-xl border border-stone-800 bg-[#1e1c18] p-6 shadow-xl">
-          <div className="flex items-center justify-between gap-4 border-b border-stone-800 pb-4">
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] p-6">
+          <div className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
             <div>
-              <h2 className="text-xl font-bold text-stone-100 flex items-center gap-2">
-                <Users className="h-5 w-5 text-emerald-400" />
+              <h2 className="font-headline text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Users className="h-5 w-5 text-[var(--accent-primary)]" />
                 Play with Friends
               </h2>
-              <p className="text-xs text-stone-400 mt-1">
-                Create a private room, share the invite link, play live with synced clocks, and review the full game with Stockfish & AI Coach afterward.
+              <p className="text-xs text-[var(--text-secondary)] mt-1">
+                Create a private room, share the invite link, play live with synced clocks, and review the full game with Stockfish &amp; AI Coach afterward.
               </p>
             </div>
             <span
-              className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
                 connected
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                  : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                  ? 'bg-[var(--bg-container-high)] text-[var(--accent-primary)] border-[var(--accent-primary)]'
+                  : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
               }`}
             >
               {connected ? 'Realtime Connected' : 'Connecting...'}
@@ -217,13 +222,13 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
           </div>
 
           {errorMsg && (
-            <div className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+            <div className="mt-4 rounded border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-400">
               {errorMsg}
             </div>
           )}
 
           <div className="mt-5">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-stone-400 mb-1.5">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">
               Your Display Name
             </label>
             <input
@@ -232,26 +237,25 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
               onChange={(e) => setPlayerName(e.target.value)}
               maxLength={24}
               placeholder="Enter your name"
-              className="w-full max-w-xs rounded-lg border border-stone-700 bg-[#161512] px-3 py-2 text-sm text-stone-100 focus:border-emerald-500 focus:outline-none"
+              className="w-full max-w-xs rounded border border-[var(--border-subtle)] bg-[var(--bg-container-highest)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
           </div>
 
           <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Create Room Card */}
-            <div className="rounded-xl border border-stone-800 bg-[#181613] p-5 space-y-4">
-              <h3 className="text-base font-bold text-stone-100">Create New Match</h3>
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-container-low)] p-5 space-y-4">
+              <h3 className="font-headline text-base font-bold text-[var(--text-primary)]">Create New Match</h3>
 
               <div>
-                <label className="block text-xs text-stone-400 mb-1.5">Time Control</label>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Time Control</label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {TIME_CONTROLS.map((tc) => (
                     <button
                       key={tc.label}
                       onClick={() => setSelectedTc(tc)}
-                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium text-left transition ${
+                      className={`rounded border px-2.5 py-1.5 text-xs font-medium text-left transition ${
                         selectedTc.label === tc.label
-                          ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
-                          : 'border-stone-800 bg-stone-900/70 text-stone-300 hover:border-stone-700'
+                          ? 'border-[var(--accent-primary)] bg-[var(--bg-container-highest)] text-[var(--accent-primary)] font-semibold'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-container)] text-[var(--text-primary)]'
                       }`}
                     >
                       {tc.label}
@@ -262,16 +266,16 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-stone-400 mb-1.5">Your Color</label>
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Your Color</label>
                   <div className="flex gap-1">
                     {(['random', 'white', 'black'] as const).map((c) => (
                       <button
                         key={c}
                         onClick={() => setColorPref(c)}
-                        className={`flex-1 rounded-md border py-1.5 text-xs capitalize transition ${
+                        className={`flex-1 rounded-sm border py-1.5 text-xs capitalize transition ${
                           colorPref === c
-                            ? 'border-amber-500 bg-amber-500/20 text-amber-300 font-semibold'
-                            : 'border-stone-800 bg-stone-900 text-stone-400'
+                            ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary-container)] text-[var(--accent-on-secondary-container)] font-semibold'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-container)] text-[var(--text-secondary)]'
                         }`}
                       >
                         {c}
@@ -281,16 +285,16 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
                 </div>
 
                 <div>
-                  <label className="block text-xs text-stone-400 mb-1.5">Match Rules</label>
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Match Rules</label>
                   <div className="flex gap-1">
                     {(['friendly', 'standard'] as const).map((m) => (
                       <button
                         key={m}
                         onClick={() => setRoomMode(m)}
-                        className={`flex-1 rounded-md border py-1.5 text-xs capitalize transition ${
+                        className={`flex-1 rounded-sm border py-1.5 text-xs capitalize transition ${
                           roomMode === m
-                            ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300 font-semibold'
-                            : 'border-stone-800 bg-stone-900 text-stone-400'
+                            ? 'border-[var(--accent-primary)] bg-[var(--bg-container-highest)] text-[var(--accent-primary)] font-semibold'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-container)] text-[var(--text-secondary)]'
                         }`}
                         title={
                           m === 'friendly'
@@ -308,20 +312,19 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
               <button
                 onClick={handleCreateRoom}
                 disabled={!connected}
-                className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40 transition"
+                className="w-full rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] py-2.5 text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition"
               >
-                Create Room & Get Link
+                Create Room &amp; Get Link
               </button>
             </div>
 
-            {/* Join Room Card */}
             <form
               onSubmit={handleJoinRoom}
-              className="rounded-xl border border-stone-800 bg-[#181613] p-5 flex flex-col justify-between space-y-4"
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-container-low)] p-5 flex flex-col justify-between space-y-4"
             >
               <div className="space-y-3">
-                <h3 className="text-base font-bold text-stone-100">Join a Friend’s Room</h3>
-                <p className="text-xs text-stone-400">
+                <h3 className="font-headline text-base font-bold text-[var(--text-primary)]">Join a Friend’s Room</h3>
+                <p className="text-xs text-[var(--text-secondary)]">
                   Enter the 6-character room code shared by your friend, or open their invite URL directly.
                 </p>
                 <input
@@ -330,14 +333,14 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                   maxLength={8}
                   placeholder="e.g. X7K9P2"
-                  className="w-full rounded-lg border border-stone-700 bg-[#161512] px-3 py-2.5 font-mono text-base uppercase tracking-widest text-stone-100 placeholder:text-stone-600 focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-container-highest)] px-3 py-2.5 font-mono text-base uppercase tracking-widest text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={!connected || !joinCode.trim()}
-                className="w-full rounded-lg border border-stone-700 bg-stone-800 py-2.5 text-sm font-semibold text-stone-100 hover:bg-stone-700 disabled:opacity-40 transition"
+                className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] disabled:opacity-40 transition"
               >
                 Join Room
               </button>
@@ -409,6 +412,7 @@ export function PlayWithFriends({ initialRoomCode, onReviewGame }: PlayWithFrien
         <ChessWorkspaceBoard
           fen={room.fen}
           orientation={orientation}
+          boardTheme={boardTheme}
           interactive={room.status === 'playing' && (assignedColor === 'w' || assignedColor === 'b')}
           allowedTurn={assignedColor === 'w' || assignedColor === 'b' ? assignedColor : undefined}
           lastMove={

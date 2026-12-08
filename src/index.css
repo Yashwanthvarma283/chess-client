@@ -1,22 +1,61 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
+    color-scheme: light;
+    --bg-surface: #F8FBF0;
+    --bg-container-lowest: #FFFFFF;
+    --bg-container-low: #F2F5EA;
+    --bg-container: #ECEFE5;
+    --bg-container-high: #E6E9DF;
+    --bg-container-highest: #E1E4D9;
+    --text-primary: #191D16;
+    --text-secondary: #41493C;
+    --text-muted: #727A6B;
+    --border-subtle: #C1C9B9;
+    --accent-primary: #2F681D;
+    --accent-on-primary: #FFFFFF;
+    --accent-secondary: #8F4E00;
+    --accent-secondary-container: #FEA047;
+    --accent-on-secondary-container: #6D3A00;
+  }
+
+  .dark {
     color-scheme: dark;
+    --bg-surface: #11140F;
+    --bg-container-lowest: #0C0F0A;
+    --bg-container-low: #191D16;
+    --bg-container: #1D211A;
+    --bg-container-high: #272B24;
+    --bg-container-highest: #32362F;
+    --text-primary: #E1E4D9;
+    --text-secondary: #C1C9B9;
+    --text-muted: #8B9384;
+    --border-subtle: #41493C;
+    --accent-primary: #97D77E;
+    --accent-on-primary: #093900;
+    --accent-secondary: #FFB77A;
+    --accent-secondary-container: #AC5E00;
+    --accent-on-secondary-container: #FFF7F3;
   }
 
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #161512;
-    color: #e7e5e4;
+    font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  h1, h2, h3, .font-headline {
+    font-family: 'Red Hat Text', sans-serif;
   }
 
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 }
 
-/* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -25,9 +64,6 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3a3834;
+  background: var(--border-subtle);
   border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #524f49;
 }

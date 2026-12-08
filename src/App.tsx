@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
-  BookOpen,
-  Bot,
+  ArrowUpDown,
+  Bookmark,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Cpu,
   Eye,
   EyeOff,
-  Flame,
   GraduationCap,
-  RefreshCw,
+  Moon,
+  Play,
   RotateCcw,
   Sparkles,
+  Sun,
   Swords,
   Users,
+  Zap,
 } from 'lucide-react';
 import {
   analyzePosition,
@@ -32,10 +35,11 @@ import {
   lookupLessonProgress,
   recognizeOpeningByFen,
 } from './data/openings';
-import { ChessWorkspaceBoard, type BoardArrow } from './components/ChessWorkspaceBoard';
+import { ChessWorkspaceBoard, type BoardArrow, type BoardTheme } from './components/ChessWorkspaceBoard';
 import { EvalBar } from './components/EvalBar';
 import { AiCoachPanel } from './components/AiCoachPanel';
 import { OpeningsAcademy } from './components/OpeningsAcademy';
+import { MyRepertoire, type RepertoireStats } from './components/MyRepertoire';
 import { PlayWithFriends } from './components/PlayWithFriends';
 import { GameReviewPanel } from './components/GameReviewPanel';
 import { CLASSIFICATION_META } from './components/ClassificationBadge';
@@ -48,8 +52,8 @@ import type {
   PlayedMoveNode,
 } from './types/chess';
 
-type AppTab = 'academy' | 'studio' | 'vs-bot' | 'friends';
-type StudioMode = 'learn' | 'practice' | 'sandbox' | 'review';
+type NavTab = 'hub' | 'openings' | 'gambits' | 'repertoire' | 'vs-bot' | 'friends';
+type StudySubMode = 'learn' | 'practice' | 'sandbox' | 'review';
 
 const START_FEN = new Chess().fen();
 
@@ -59,8 +63,26 @@ export default function App() {
     return params.get('room') || undefined;
   }, []);
 
-  const [activeTab, setActiveTab] = useState<AppTab>(initialRoomParam ? 'friends' : 'studio');
-  const [studioMode, setStudioMode] = useState<StudioMode>('learn');
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    const saved = localStorage.getItem('gambitai_theme');
+    return saved ? saved === 'dark' : true;
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    localStorage.setItem('gambitai_theme', isDark ? 'dark' : 'light');
+  }, [isDark]);
+
+  const [activeTab, setActiveTab] = useState<NavTab>(initialRoomParam ? 'friends' : 'openings');
+  const [studyMode, setStudyMode] = useState<StudySubMode>('practice');
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>(() => {
+    const saved = localStorage.getItem('gambitai_board_theme') as BoardTheme | null;
+    return saved && ['green', 'wood', 'slate'].includes(saved) ? saved : 'green';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('gambitai_board_theme', boardTheme);
+  }, [boardTheme]);
 
   // Health indicator
   const [health, setHealth] = useState<{ stockfishReady: boolean; aiReady: boolean }>({
@@ -68,31 +90,49 @@ export default function App() {
     aiReady: false,
   });
 
-  // Active opening/gambit lesson (default to Queen's Gambit or Stafford for instant engagement)
-  const [activeLesson, setActiveLesson] = useState<OpeningLesson | null>(OPENING_LESSONS[0]);
-  const [masteredIds, setMasteredIds] = useState<string[]>(() => {
+  // Active opening/gambit lesson
+  const defaultOpening = OPENING_LESSONS.find((l) => l.id === 'italian-game') ?? OPENING_LESSONS[0];
+  const defaultGambit = OPENING_LESSONS.find((l) => l.id === 'evans-gambit') ?? OPENING_LESSONS[0];
+  const [activeLesson, setActiveLesson] = useState<OpeningLesson | null>(defaultOpening);
+  const [robotAutoMove, setRobotAutoMove] = useState<boolean>(true);
+
+  const [repertoireStats, setRepertoireStats] = useState<RepertoireStats>(() => {
     try {
-      return JSON.parse(localStorage.getItem('chess_mastered_openings') || '[]');
+      const parsed = JSON.parse(localStorage.getItem('gambitai_stats') || '{}');
+      return {
+        masteredIds: Array.isArray(parsed.masteredIds) ? parsed.masteredIds : [],
+        sessionsCount: Number(parsed.sessionsCount) || 1,
+        movesReviewed: Number(parsed.movesReviewed) || 0,
+        lineAccuracy: parsed.lineAccuracy || {},
+      };
     } catch {
-      return [];
+      return { masteredIds: [], sessionsCount: 1, movesReviewed: 0, lineAccuracy: {} };
     }
   });
 
+  const saveStats = useCallback((updater: (prev: RepertoireStats) => RepertoireStats) => {
+    setRepertoireStats((prev) => {
+      const next = updater(prev);
+      localStorage.setItem('gambitai_stats', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   // Move timeline state
   const [moves, setMoves] = useState<PlayedMoveNode[]>([]);
-  const [viewPly, setViewPly] = useState<number>(0); // 0 = startpos, N = after Nth move
+  const [viewPly, setViewPly] = useState<number>(0);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [showBestArrow, setShowBestArrow] = useState(true);
 
   // Stockfish live analysis state
   const [engineLines, setEngineLines] = useState<EngineLine[]>([]);
   const [winPercentWhite, setWinPercentWhite] = useState<number>(52);
-  const [evalDisplay, setEvalDisplay] = useState<string>('+0.20');
+  const [evalDisplay, setEvalDisplay] = useState<string>('+0.2');
   const [isEngineBusy, setIsEngineBusy] = useState(false);
 
   // Vs Stockfish settings
   const [botSkill, setBotSkill] = useState<number>(6);
-  const [botColor, setBotColor] = useState<'w' | 'b'>('b'); // Bot plays Black by default
+  const [botColor, setBotColor] = useState<'w' | 'b'>('b');
   const [isBotThinking, setIsBotThinking] = useState(false);
 
   // Game Review state
@@ -106,16 +146,12 @@ export default function App() {
   const [autoExplain, setAutoExplain] = useState(true);
   const coachAbortRef = useRef<AbortController | null>(null);
 
-  // Check health on startup
   useEffect(() => {
     fetchHealth()
-      .then((h) => {
-        setHealth({ stockfishReady: h.stockfish.ready, aiReady: h.ai.configured });
-      })
+      .then((h) => setHealth({ stockfishReady: h.stockfish.ready, aiReady: h.ai.configured }))
       .catch(() => {});
   }, []);
 
-  // Derived current position
   const visibleMoves = useMemo(() => moves.slice(0, viewPly), [moves, viewPly]);
   const currentFen = useMemo(
     () => (viewPly === 0 ? START_FEN : moves[viewPly - 1]?.fenAfter ?? START_FEN),
@@ -123,11 +159,8 @@ export default function App() {
   );
   const currentTurn: 'w' | 'b' = useMemo(() => new Chess(currentFen).turn(), [currentFen]);
   const lastVisibleMove = viewPly > 0 ? moves[viewPly - 1] : null;
-
-  // Recognized opening by FEN (works even on custom moves / transpositions)
   const recognizedOpening = useMemo(() => recognizeOpeningByFen(currentFen), [currentFen]);
 
-  // Book status for active lesson
   const lessonProgress = useMemo(() => {
     if (!activeLesson) return null;
     return lookupLessonProgress(
@@ -136,7 +169,6 @@ export default function App() {
     );
   }, [activeLesson, visibleMoves]);
 
-  // Analyze current position whenever viewPly changes (unless last move already populated lines or to refresh current lines)
   useEffect(() => {
     let cancelled = false;
     setIsEngineBusy(true);
@@ -157,7 +189,6 @@ export default function App() {
     };
   }, [currentFen]);
 
-  // Keyboard navigation Left/Right
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -182,15 +213,14 @@ export default function App() {
     }): CoachContextPayload => {
       const fenToUse = override?.fen ?? currentFen;
       const historySan = override?.historySan ?? visibleMoves.map((m) => m.san);
-      const lastNode = override?.lastMoveNode !== undefined ? override.lastMoveNode : lastVisibleMove;
+      const lastNode = override?.lastMoveNode !== undefined ? override?.lastMoveNode : lastVisibleMove;
       const lines = override?.lines ?? engineLines;
       const chessObj = new Chess(fenToUse);
-
       const rec = recognizeOpeningByFen(fenToUse);
       const bookProg = activeLesson ? lookupLessonProgress(activeLesson, historySan) : null;
 
       return {
-        mode: activeTab === 'vs-bot' ? 'sandbox' : studioMode,
+        mode: activeTab === 'vs-bot' ? 'sandbox' : studyMode,
         fen: fenToUse,
         turn: chessObj.turn(),
         moveHistorySan: historySan,
@@ -229,7 +259,7 @@ export default function App() {
         })),
       };
     },
-    [activeLesson, activeTab, currentFen, engineLines, lastVisibleMove, studioMode, visibleMoves],
+    [activeLesson, activeTab, currentFen, engineLines, lastVisibleMove, studyMode, visibleMoves],
   );
 
   const runCoachPrompt = useCallback(
@@ -314,7 +344,6 @@ export default function App() {
     [buildCoachContext, coachMessages],
   );
 
-  // Play a move in Studio / Vs Bot (evaluates with Stockfish and optionally triggers AI Coach)
   const playMoveInWorkspace = useCallback(
     async (
       moveInput: { from: string; to: string; promotion?: string } | string,
@@ -350,13 +379,10 @@ export default function App() {
       const fenAfter = probe.fen();
       const uci = `${played.from}${played.to}${played.promotion ?? ''}`;
       const newHistorySan = [...baseMoves.map((m) => m.san), played.san];
-
-      // Determine if this move matches the active opening/gambit book
       const bookLookup = activeLesson ? lookupLessonProgress(activeLesson, newHistorySan) : null;
       const isBook = Boolean(bookLookup?.isOnBook);
       const stepNote = bookLookup?.currentNote;
 
-      // Sound feedback
       if (probe.isGameOver()) playChessSound('gameover');
       else if (played.san.includes('+') || played.san.includes('#')) playChessSound('check');
       else if (played.san.includes('x')) playChessSound('capture');
@@ -383,20 +409,31 @@ export default function App() {
       setViewPly(nextMoves.length);
       setGameReview(null);
 
-      // Mark lesson mastered if user completed a book line in Practice mode
-      if (
-        studioMode === 'practice' &&
-        activeLesson &&
-        bookLookup?.isOnBook &&
-        bookLookup.nextBookMoves.length === 0 &&
-        !masteredIds.includes(activeLesson.id)
-      ) {
-        const nextMastered = [...masteredIds, activeLesson.id];
-        setMasteredIds(nextMastered);
-        localStorage.setItem('chess_mastered_openings', JSON.stringify(nextMastered));
-      }
+      // Update repertoire mastery & stats
+      saveStats((prev) => {
+        const nextMastered =
+          activeLesson &&
+          bookLookup?.isOnBook &&
+          bookLookup.nextBookMoves.length === 0 &&
+          !prev.masteredIds.includes(activeLesson.id)
+            ? [...prev.masteredIds, activeLesson.id]
+            : prev.masteredIds;
 
-      // Evaluate move with official Stockfish 19
+        const nextAcc = { ...prev.lineAccuracy };
+        if (activeLesson && bookLookup?.isOnBook) {
+          nextAcc[activeLesson.id] = Math.max(
+            nextAcc[activeLesson.id] ?? 0,
+            bookLookup.nextBookMoves.length === 0 ? 100 : Math.min(90, 55 + newHistorySan.length * 6),
+          );
+        }
+        return {
+          ...prev,
+          masteredIds: nextMastered,
+          movesReviewed: prev.movesReviewed + 1,
+          lineAccuracy: nextAcc,
+        };
+      });
+
       setIsEngineBusy(true);
       let evalResult = undefined;
       try {
@@ -413,14 +450,13 @@ export default function App() {
         setWinPercentWhite(res.evaluation.winPercentAfter);
         setEvalDisplay(res.evaluation.evalAfter);
       } catch {
-        // ignore transient engine error
+        // ignore
       } finally {
         setIsEngineBusy(false);
       }
 
       const enrichedNode: PlayedMoveNode = { ...newNode, evaluation: evalResult };
 
-      // Auto-explain move with Gemini AI Coach
       if (autoExplain && !opts?.suppressAutoCoach) {
         const afterAnalysis = await analyzePosition(fenAfter, { depth: 12, multiPV: 3 }).catch(
           () => null,
@@ -431,19 +467,21 @@ export default function App() {
           lastMoveNode: enrichedNode,
           lines: afterAnalysis?.lines ?? engineLines,
         });
-        const prompt = isBook && stepNote
-          ? `Explain the theory move ${played.san} in this opening/gambit step in 2-3 concise sentences.`
-          : evalResult
-            ? `I just played the custom move ${played.san} (classified as ${evalResult.classification}, eval ${evalResult.evalBefore} -> ${evalResult.evalAfter}; Stockfish's best was ${evalResult.bestMoveSan}). Briefly evaluate my move and explain the key idea.`
-            : `Explain the move ${played.san} in this position.`;
+        const prompt =
+          isBook && stepNote
+            ? `Explain the theory move ${played.san} in this opening/gambit step in 2-3 concise sentences.`
+            : evalResult
+              ? `I just played the custom move ${played.san} (classified as ${evalResult.classification}, eval ${evalResult.evalBefore} -> ${evalResult.evalAfter}; Stockfish's best was ${evalResult.bestMoveSan}). Briefly evaluate my move and explain the key idea.`
+              : `Explain the move ${played.san} in this position.`;
 
         runCoachPrompt(prompt, { silentUserBubble: true, contextOverride: ctx });
       }
 
-      // Practice Mode: auto-play opponent's book reply if still on book!
+      // Auto-move opponent book reply when Robot Auto-Move is ON in Openings/Gambits study
       if (
-        activeTab === 'studio' &&
-        studioMode === 'practice' &&
+        (activeTab === 'openings' || activeTab === 'gambits') &&
+        studyMode === 'practice' &&
+        robotAutoMove &&
         activeLesson &&
         !opts?.skipBotReply &&
         bookLookup?.isOnBook &&
@@ -457,7 +495,7 @@ export default function App() {
         }, 380);
       }
 
-      // Vs Stockfish Mode: trigger Stockfish reply if it's the bot's turn
+      // Vs Stockfish Mode: trigger Stockfish reply
       if (
         activeTab === 'vs-bot' &&
         !opts?.skipBotReply &&
@@ -488,39 +526,41 @@ export default function App() {
       botSkill,
       buildCoachContext,
       engineLines,
-      masteredIds,
       moves,
+      robotAutoMove,
       runCoachPrompt,
-      studioMode,
+      saveStats,
+      studyMode,
       viewPly,
     ],
   );
 
-  // Start an opening/gambit lesson from Academy
   const handleStartLesson = (lesson: OpeningLesson, mode: 'learn' | 'practice') => {
     setActiveLesson(lesson);
-    setStudioMode(mode);
-    setActiveTab('studio');
+    setStudyMode(mode);
+    setActiveTab(lesson.category === 'gambit' ? 'gambits' : 'openings');
     setMoves([]);
     setViewPly(0);
     setGameReview(null);
     setOrientation(lesson.color === 'w' ? 'white' : 'black');
+    if (lesson.category === 'gambit') setBoardTheme('wood');
+    saveStats((prev) => ({ ...prev, sessionsCount: prev.sessionsCount + 1 }));
+
     setCoachMessages([
       {
         id: `intro-${Date.now()}`,
         role: 'assistant',
-        content: `**${lesson.name} (${lesson.eco})**\n\n${lesson.summary}\n\n**Key Ideas:**\n${lesson.keyIdeas
+        content: `${lesson.name} (${lesson.eco})\n\n${lesson.summary}\n\nKey Ideas:\n${lesson.keyIdeas
           .map((k) => `• ${k}`)
           .join('\n')}\n\n${
           mode === 'learn'
-            ? 'Click any **Book Move** chip below the board (or drag pieces yourself) to walk through each step!'
-            : `Play as **${lesson.color === 'w' ? 'White' : 'Black'}**! Make the opening moves on the board—or try a custom deviation anytime.`
+            ? 'Click Next Best Move or any book continuation chip to step through the line—or make your own custom move anytime!'
+            : `Play as ${lesson.color === 'w' ? 'White' : 'Black'}! Make the moves on the board or test custom deviations with Stockfish.`
         }`,
         timestamp: Date.now(),
       },
     ]);
 
-    // If Practice mode as Black, play White's first book move automatically
     if (mode === 'practice' && lesson.color === 'b' && lesson.tree.length > 0) {
       const firstWhite = lesson.tree.find((n) => n.tag === 'mainline') ?? lesson.tree[0];
       setTimeout(() => {
@@ -542,6 +582,17 @@ export default function App() {
     }
   };
 
+  const handleNextBestMove = () => {
+    if (lessonProgress?.isOnBook && lessonProgress.nextBookMoves[0]) {
+      playMoveInWorkspace(lessonProgress.nextBookMoves[0].san);
+      return;
+    }
+    const topUci = engineLines[0]?.pvUci[0];
+    if (topUci) {
+      playMoveInWorkspace(topUci);
+    }
+  };
+
   const handleRunGameReview = async (overrideMoves?: string[], label?: string) => {
     const targetMoves = overrideMoves ?? moves.map((m) => m.san);
     if (targetMoves.length === 0) return;
@@ -551,7 +602,6 @@ export default function App() {
     try {
       const result = await reviewGame(targetMoves, 12);
       setGameReview(result);
-      // Hydrate move nodes if loaded from multiplayer
       const reconstructed: PlayedMoveNode[] = result.moves.map((m) => ({
         id: `rev-${m.ply}`,
         ply: m.ply,
@@ -577,37 +627,24 @@ export default function App() {
 
   const handleReviewMultiplayerGame = (movesSan: string[], playersLabel: string) => {
     setActiveLesson(null);
-    setStudioMode('review');
-    setActiveTab('studio');
+    setStudyMode('review');
+    setActiveTab('openings');
     setCoachMessages([]);
     handleRunGameReview(movesSan, playersLabel);
   };
 
-  // Board arrows: show Stockfish best move for current position + best move if last move was weak
   const boardArrows = useMemo<BoardArrow[]>(() => {
     if (!showBestArrow) return [];
     const arrows: BoardArrow[] = [];
-
-    if (
-      lastVisibleMove?.evaluation &&
-      ['inaccuracy', 'mistake', 'blunder'].includes(lastVisibleMove.evaluation.classification) &&
-      lastVisibleMove.evaluation.bestMoveFrom &&
-      lastVisibleMove.evaluation.bestMoveTo
-    ) {
-      // Only show "best was X" on the previous board if viewing before, or show current position's #1 Stockfish suggestion
-    }
-
     const topMove = engineLines[0]?.pvUci[0];
     if (topMove && topMove.length >= 4) {
       arrows.push({
         from: topMove.slice(0, 2),
         to: topMove.slice(2, 4),
-        color: 'rgba(16, 185, 129, 0.72)',
+        color: 'rgba(129, 182, 76, 0.78)',
       });
     }
-
-    // In Learn mode, also highlight the mainline book move in amber
-    if (studioMode === 'learn' && lessonProgress?.isOnBook && lessonProgress.nextBookMoves[0]) {
+    if (studyMode === 'learn' && lessonProgress?.isOnBook && lessonProgress.nextBookMoves[0]) {
       const probe = new Chess(currentFen);
       try {
         const m = probe.move(lessonProgress.nextBookMoves[0].san);
@@ -615,502 +652,660 @@ export default function App() {
           arrows.push({
             from: m.from,
             to: m.to,
-            color: 'rgba(245, 158, 11, 0.75)',
+            color: 'rgba(217, 130, 43, 0.8)',
           });
         }
       } catch {
         // ignore
       }
     }
-
     return arrows;
-  }, [currentFen, engineLines, lastVisibleMove, lessonProgress, showBestArrow, studioMode]);
+  }, [currentFen, engineLines, lessonProgress, showBestArrow, studyMode]);
 
+  const isGambitTab = activeTab === 'gambits' || activeLesson?.category === 'gambit';
   const currentOpeningHeader = activeLesson
-    ? `${activeLesson.eco} • ${activeLesson.name}`
+    ? activeLesson.name
     : recognizedOpening
-      ? `${recognizedOpening.eco} • ${recognizedOpening.name}`
+      ? recognizedOpening.name
       : 'Custom Analysis';
+  const currentEco = activeLesson?.eco ?? recognizedOpening?.eco ?? 'CUSTOM';
+
+  const navItems: Array<{ id: NavTab; label: string; mobileLabel: string; icon: typeof Compass }> = [
+    { id: 'hub', label: 'Openings Hub', mobileLabel: 'Hub', icon: Compass },
+    { id: 'openings', label: 'Openings Coach', mobileLabel: 'Openings', icon: GraduationCap },
+    { id: 'gambits', label: 'Gambits Lab', mobileLabel: 'Gambits', icon: Zap },
+    { id: 'repertoire', label: 'My Repertoire', mobileLabel: 'Saved', icon: Bookmark },
+    { id: 'vs-bot', label: 'Play vs Stockfish', mobileLabel: 'Bot', icon: Swords },
+    { id: 'friends', label: 'Play with Friends', mobileLabel: 'Friends', icon: Users },
+  ];
+
+  const handleSelectNavTab = (tab: NavTab) => {
+    setActiveTab(tab);
+    if (tab === 'gambits' && activeLesson?.category !== 'gambit') {
+      setActiveLesson(defaultGambit);
+      setBoardTheme('wood');
+      setMoves([]);
+      setViewPly(0);
+    } else if (tab === 'openings' && activeLesson?.category === 'gambit') {
+      setActiveLesson(defaultOpening);
+      setBoardTheme('green');
+      setMoves([]);
+      setViewPly(0);
+    }
+  };
+
+  const isWorkspaceTab = activeTab === 'openings' || activeTab === 'gambits' || activeTab === 'vs-bot';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#161512] text-[#e7e5e4]">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-40 border-b border-stone-800/90 bg-[#1b1916]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1560px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-amber-500 text-stone-950 font-black text-lg shadow-lg">
+    <div className="min-h-screen flex bg-[var(--bg-surface)] text-[var(--text-primary)]">
+      {/* Persistent Left Navigation Rail (Desktop — Stitch GambitAI layout) */}
+      <aside className="hidden md:flex w-56 shrink-0 bg-[var(--bg-container-low)] border-r border-[var(--border-subtle)] min-h-screen flex-col justify-between p-4 sticky top-0 h-screen">
+        <div className="flex flex-col gap-6">
+          <button
+            onClick={() => setActiveTab('hub')}
+            className="flex items-center gap-2.5 px-2 py-1 text-left"
+          >
+            <div className="w-9 h-9 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] flex items-center justify-center font-bold text-lg">
               ♞
             </div>
-            <div>
-              <h1 className="text-sm font-bold tracking-tight text-stone-100">
-                Grandmaster Studio
-              </h1>
-              <div className="flex items-center gap-2 text-[10px] text-stone-400">
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      health.stockfishReady ? 'bg-emerald-400' : 'bg-amber-400'
-                    }`}
-                  />
-                  Stockfish 19
-                </span>
-                <span>•</span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      health.aiReady ? 'bg-emerald-400' : 'bg-rose-400'
-                    }`}
-                  />
-                  Gemini AI Coach
-                </span>
-              </div>
+            <div className="flex flex-col">
+              <span className="font-headline text-lg font-semibold text-[var(--text-primary)] leading-tight">
+                GambitAI
+              </span>
+              <span className="font-mono text-[11px] font-medium text-[var(--accent-primary)]">
+                OPENINGS &amp; GAMBITS
+              </span>
             </div>
-          </div>
+          </button>
 
-          <nav className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-800 bg-[#141310] p-1">
-            {(
-              [
-                { id: 'academy', label: 'Openings & Gambits', icon: Flame },
-                { id: 'studio', label: 'Practice & AI Studio', icon: GraduationCap },
-                { id: 'vs-bot', label: 'Play vs Stockfish', icon: Swords },
-                { id: 'friends', label: 'Play with Friends', icon: Users },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
+          <nav aria-label="Main navigation" className="flex flex-col gap-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              const activeAccent =
+                item.id === 'gambits'
+                  ? 'text-[var(--accent-secondary)]'
+                  : 'text-[var(--accent-primary)]';
               return (
                 <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  key={item.id}
+                  onClick={() => handleSelectNavTab(item.id)}
+                  className={`flex items-center gap-3 px-3 py-2 rounded text-left text-sm font-semibold transition ${
                     active
-                      ? 'bg-emerald-600 text-white shadow'
-                      : 'text-stone-400 hover:bg-stone-800/80 hover:text-stone-200'
+                      ? `bg-[var(--bg-container-high)] ${activeAccent} border border-[var(--border-subtle)]`
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-container)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
         </div>
-      </header>
+
+        {/* Bottom Theme Switcher & Engine/Profile Card */}
+        <div className="flex flex-col gap-3 pt-4 border-t border-[var(--border-subtle)]">
+          <button
+            type="button"
+            onClick={() => setIsDark((d) => !d)}
+            className="w-full px-3 py-2 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] flex items-center justify-between text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition"
+          >
+            <span className="inline-flex items-center gap-2">
+              {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              <span>{isDark ? 'Light Mode' : 'Dark Mode'}</span>
+            </span>
+            <ArrowUpDown className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+          </button>
+
+          <div className="p-3 rounded-md bg-[var(--bg-container)] border border-[var(--border-subtle)] flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    health.stockfishReady ? 'bg-[#81B64C]' : 'bg-amber-400'
+                  }`}
+                />
+                Stockfish 19
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    health.aiReady ? 'bg-[#81B64C]' : 'bg-rose-400'
+                  }`}
+                />
+                Gemini
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {repertoireStats.masteredIds.length}/{OPENING_LESSONS.length} lines mastered
+            </span>
+          </div>
+        </div>
+      </aside>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-[1560px] flex-1 p-4">
-        {activeTab === 'academy' && (
-          <OpeningsAcademy
-            selectedLessonId={activeLesson?.id ?? null}
-            masteredIds={masteredIds}
-            onStartLesson={handleStartLesson}
-          />
-        )}
+      <div className="flex-1 min-w-0 flex flex-col pb-20 md:pb-0">
+        {/* Mobile Top Bar */}
+        <header className="md:hidden sticky top-0 z-30 bg-[var(--bg-container-low)] border-b border-[var(--border-subtle)] px-4 py-2.5 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] flex items-center justify-center font-bold">
+              ♞
+            </div>
+            <div className="flex flex-col">
+              <span className="font-headline text-sm font-bold text-[var(--text-primary)]">
+                GambitAI
+              </span>
+              <span className="font-mono text-[10px] text-[var(--accent-primary)]">
+                {activeTab === 'vs-bot' ? 'VS STOCKFISH' : `ECO ${currentEco}`}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsDark((d) => !d)}
+            className="w-8 h-8 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-primary)]"
+            aria-label="Toggle theme"
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </header>
 
-        {activeTab === 'friends' && (
-          <PlayWithFriends
-            initialRoomCode={initialRoomParam}
-            onReviewGame={handleReviewMultiplayerGame}
-          />
-        )}
+        <main className="flex-1 min-w-0 p-4 md:p-6">
+          {activeTab === 'hub' && (
+            <OpeningsAcademy
+              selectedLessonId={activeLesson?.id ?? null}
+              masteredIds={repertoireStats.masteredIds}
+              onStartLesson={handleStartLesson}
+              onResumeCoach={() =>
+                setActiveTab(activeLesson?.category === 'gambit' ? 'gambits' : 'openings')
+              }
+            />
+          )}
 
-        {(activeTab === 'studio' || activeTab === 'vs-bot') && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* LEFT: Board + Eval Bar + Theory Step Controls */}
-            <div className="lg:col-span-5 xl:col-span-5 flex flex-col gap-3">
-              {/* Studio Mode Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-[#1e1c18] px-3.5 py-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <BookOpen className="h-4 w-4 text-amber-400 shrink-0" />
-                  <span className="truncate text-xs font-semibold text-stone-100">
-                    {activeTab === 'vs-bot' ? 'Play vs Stockfish 19' : currentOpeningHeader}
-                  </span>
+          {activeTab === 'repertoire' && (
+            <MyRepertoire stats={repertoireStats} onPracticeLesson={handleStartLesson} />
+          )}
+
+          {activeTab === 'friends' && (
+            <PlayWithFriends
+              initialRoomCode={initialRoomParam}
+              boardTheme={boardTheme}
+              onReviewGame={handleReviewMultiplayerGame}
+            />
+          )}
+
+          {isWorkspaceTab && (
+            <div className="flex flex-col gap-4">
+              {/* Top Workspace Header (Stitch Practice & Coach Header) */}
+              <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+                <div className="flex flex-col">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="font-headline text-[22px] leading-[28px] font-bold text-[var(--text-primary)]">
+                      {activeTab === 'vs-bot' ? 'Play vs Stockfish 19' : currentOpeningHeader}
+                    </h1>
+                    <span
+                      className={`px-2 py-0.5 rounded-sm font-mono text-xs font-semibold ${
+                        isGambitTab
+                          ? 'bg-[var(--accent-secondary-container)] text-[var(--accent-on-secondary-container)]'
+                          : 'bg-[var(--bg-container-high)] text-[var(--accent-primary)]'
+                      }`}
+                    >
+                      {activeTab === 'vs-bot'
+                        ? `SKILL ${botSkill}`
+                        : isGambitTab
+                          ? `GAMBIT · ECO ${currentEco}`
+                          : `ECO ${currentEco}`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {activeTab === 'vs-bot'
+                      ? 'Play full games against Stockfish 19 with live move classification and AI Coach advice'
+                      : isGambitTab
+                        ? 'Sacrifice material for tempo & traps · Make book or custom moves with AI Coach'
+                        : 'Interactive Opening Drill · Step-by-step AI Coach & Stockfish evaluation'}
+                  </p>
                 </div>
 
-                {activeTab === 'studio' ? (
-                  <div className="flex gap-1">
-                    {(
-                      [
-                        { id: 'learn', label: 'Learn' },
-                        { id: 'practice', label: 'Practice' },
-                        { id: 'sandbox', label: 'Free Moves' },
-                        { id: 'review', label: 'Review' },
-                      ] as const
-                    ).map((m) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Play White / Black */}
+                  <div className="inline-flex rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] p-1 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrientation('white');
+                        if (activeTab === 'vs-bot') {
+                          setBotColor('b');
+                          setMoves([]);
+                          setViewPly(0);
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
+                        orientation === 'white'
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Play White
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrientation('black');
+                        if (activeTab === 'vs-bot') {
+                          setBotColor('w');
+                          setMoves([]);
+                          setViewPly(0);
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
+                        orientation === 'black'
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Play Black
+                    </button>
+                  </div>
+
+                  {/* Robot Auto-Move Toggle OR Stockfish Skill */}
+                  {activeTab === 'vs-bot' ? (
+                    <div className="inline-flex items-center gap-1.5 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] px-2.5 py-1 text-xs">
+                      <Cpu className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                      <select
+                        value={botSkill}
+                        onChange={(e) => setBotSkill(Number(e.target.value))}
+                        className="bg-transparent text-[var(--text-primary)] font-semibold focus:outline-none"
+                      >
+                        <option value={1}>Skill 1 (~600)</option>
+                        <option value={4}>Skill 4 (~1000)</option>
+                        <option value={8}>Skill 8 (~1450)</option>
+                        <option value={12}>Skill 12 (~1900)</option>
+                        <option value={16}>Skill 16 (~2350)</option>
+                        <option value={20}>Skill 20 (GM)</option>
+                      </select>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setRobotAutoMove((r) => !r)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                        robotAutoMove
+                          ? 'bg-[var(--bg-container-high)] text-[var(--accent-primary)] border-[var(--accent-primary)]'
+                          : 'bg-[var(--bg-container)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      <Cpu className="h-3.5 w-3.5" />
+                      <span>Robot Auto-Move: {robotAutoMove ? 'ON' : 'OFF'}</span>
+                    </button>
+                  )}
+
+                  {/* Board Theme Selector (Green / Wood / Slate) */}
+                  <div className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
+                    <span className="text-[11px] font-semibold text-[var(--text-secondary)] mr-0.5">
+                      Board:
+                    </span>
+                    {(['green', 'wood', 'slate'] as const).map((t) => (
                       <button
-                        key={m.id}
-                        onClick={() => setStudioMode(m.id)}
-                        className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
-                          studioMode === m.id
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-stone-800 text-stone-400 hover:text-stone-200'
+                        key={t}
+                        type="button"
+                        onClick={() => setBoardTheme(t)}
+                        className={`px-2 py-0.5 rounded-sm text-xs font-semibold capitalize transition ${
+                          boardTheme === t
+                            ? 'bg-[var(--bg-container-highest)] text-[var(--accent-primary)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                       >
-                        {m.label}
+                        {t}
                       </button>
                     ))}
                   </div>
-                ) : (
-                  <div className="flex items-center gap-2 text-xs">
-                    <Cpu className="h-3.5 w-3.5 text-emerald-400" />
-                    <select
-                      value={botSkill}
-                      onChange={(e) => setBotSkill(Number(e.target.value))}
-                      className="rounded-md border border-stone-700 bg-stone-900 px-2 py-1 text-xs text-stone-200"
-                    >
-                      <option value={1}>Skill 1 (~600)</option>
-                      <option value={4}>Skill 4 (~1000)</option>
-                      <option value={8}>Skill 8 (~1450)</option>
-                      <option value={12}>Skill 12 (~1900)</option>
-                      <option value={16}>Skill 16 (~2350)</option>
-                      <option value={20}>Skill 20 (Max GM)</option>
-                    </select>
-                    <button
-                      onClick={() => {
-                        const nextBotColor = botColor === 'b' ? 'w' : 'b';
-                        setBotColor(nextBotColor);
-                        setOrientation(nextBotColor === 'b' ? 'white' : 'black');
-                        setMoves([]);
-                        setViewPly(0);
-                      }}
-                      className="rounded-md border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] text-stone-300 hover:bg-stone-700"
-                    >
-                      Play {botColor === 'b' ? 'Black' : 'White'}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Eval Bar + Board */}
-              <div className="flex items-stretch gap-2.5">
-                <div className="py-0.5">
-                  <EvalBar
-                    winPercentWhite={winPercentWhite}
-                    evalDisplay={evalDisplay}
-                    flipped={orientation === 'black'}
-                    isEvaluating={isEngineBusy || isBotThinking}
-                  />
                 </div>
-                <div className="flex-1">
-                  <ChessWorkspaceBoard
-                    fen={currentFen}
-                    orientation={orientation}
-                    interactive={
-                      activeTab === 'vs-bot'
-                        ? !isBotThinking && currentTurn !== botColor
-                        : true
-                    }
-                    allowedTurn={
-                      activeTab === 'vs-bot'
-                        ? botColor === 'b'
-                          ? 'w'
-                          : 'b'
-                        : 'both'
-                    }
-                    lastMove={
-                      lastVisibleMove
-                        ? {
-                            from: lastVisibleMove.from,
-                            to: lastVisibleMove.to,
-                            classification: lastVisibleMove.evaluation?.classification,
-                          }
-                        : null
-                    }
-                    arrows={boardArrows}
-                    onMove={(from, to, promotion) =>
-                      playMoveInWorkspace({ from, to, promotion })
-                    }
-                  />
-                </div>
-              </div>
+              </header>
 
-              {/* Playback & Utility Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-[#1e1c18] px-3 py-2">
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => setViewPly(0)}
-                    disabled={viewPly === 0}
-                    className="rounded-md p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-30"
-                    title="Start position"
-                  >
-                    <ChevronFirst className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => setViewPly((p) => Math.max(0, p - 1))}
-                    disabled={viewPly === 0}
-                    className="rounded-md p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-30"
-                    title="Previous move (Left Arrow)"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => setViewPly((p) => Math.min(moves.length, p + 1))}
-                    disabled={viewPly >= moves.length}
-                    className="rounded-md p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-30"
-                    title="Next move (Right Arrow)"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => setViewPly(moves.length)}
-                    disabled={viewPly >= moves.length}
-                    className="rounded-md p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-30"
-                    title="Latest move"
-                  >
-                    <ChevronLast className="h-4 w-4" />
-                  </button>
-                </div>
+              {/* Split Grid: 7 Cols Board Stage + 5 Cols AI Coach */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* LEFT STAGE: Player Bars + EvalBar + Board + Move Strip */}
+                <section aria-label="Interactive chessboard" className="lg:col-span-7 flex flex-col gap-3">
+                  {/* Top Opponent / Bot Bar */}
+                  <div className="flex items-center justify-between px-3 py-2 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded bg-[var(--bg-container-highest)] text-[var(--accent-primary)] flex items-center justify-center">
+                        <Cpu className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                          {activeTab === 'vs-bot'
+                            ? `Stockfish 19 (Skill ${botSkill})`
+                            : `Sparring Bot (${orientation === 'white' ? 'Black' : 'White'})`}
+                        </span>
+                        <span className="font-mono text-xs text-[var(--accent-primary)]">
+                          {isBotThinking
+                            ? 'Calculating reply...'
+                            : activeTab === 'vs-bot'
+                              ? 'Live Stockfish evaluation on every move'
+                              : robotAutoMove
+                                ? 'Plays book replies automatically'
+                                : 'Manual / Custom sandbox mode'}
+                        </span>
+                      </div>
+                    </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => setShowBestArrow((s) => !s)}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-                      showBestArrow
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border-stone-700 bg-stone-800 text-stone-400'
-                    }`}
-                    title="Toggle Stockfish best-move arrow"
-                  >
-                    {showBestArrow ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                    Arrows
-                  </button>
-                  <button
-                    onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
-                    className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] text-stone-300 hover:bg-stone-700"
-                    title="Flip board"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Flip
-                  </button>
-                  <button
-                    onClick={() => resetBoard(true)}
-                    className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] text-stone-300 hover:bg-stone-700"
-                    title="Restart line"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reset
-                  </button>
-                </div>
-              </div>
-
-              {/* Opening / Gambit Step Guide */}
-              {activeTab === 'studio' && activeLesson && studioMode !== 'review' && (
-                <div className="rounded-xl border border-stone-800 bg-[#1e1c18] p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                      {lessonProgress?.isOnBook ? 'Theory Step' : 'Custom Deviation'}
+                    <span className="font-mono text-sm font-semibold tabular-nums px-2.5 py-1 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)]">
+                      {evalDisplay}
                     </span>
-                    <button
-                      onClick={() => setActiveTab('academy')}
-                      className="text-[11px] text-stone-400 hover:text-emerald-300"
-                    >
-                      Switch Opening / Gambit →
-                    </button>
                   </div>
 
-                  <p className="text-xs leading-relaxed text-stone-300">
-                    {lessonProgress?.currentNote ||
-                      (lessonProgress?.isOnBook
-                        ? activeLesson.summary
-                        : 'You stepped outside the curated book line! Stockfish & your AI Coach are now evaluating your custom variation.')}
-                  </p>
+                  {/* EvalBar + 8x8 Board */}
+                  <div className="flex items-stretch gap-2.5 justify-center">
+                    <div className="py-0.5">
+                      <EvalBar
+                        winPercentWhite={winPercentWhite}
+                        evalDisplay={evalDisplay}
+                        flipped={orientation === 'black'}
+                        isEvaluating={isEngineBusy || isBotThinking}
+                      />
+                    </div>
+                    <div className="flex-1 max-w-[560px]">
+                      <ChessWorkspaceBoard
+                        fen={currentFen}
+                        orientation={orientation}
+                        boardTheme={boardTheme}
+                        interactive={
+                          activeTab === 'vs-bot'
+                            ? !isBotThinking && currentTurn !== botColor
+                            : true
+                        }
+                        allowedTurn={
+                          activeTab === 'vs-bot'
+                            ? botColor === 'b'
+                              ? 'w'
+                              : 'b'
+                            : 'both'
+                        }
+                        lastMove={
+                          lastVisibleMove
+                            ? {
+                                from: lastVisibleMove.from,
+                                to: lastVisibleMove.to,
+                                classification: lastVisibleMove.evaluation?.classification,
+                              }
+                            : null
+                        }
+                        arrows={boardArrows}
+                        onMove={(from, to, promotion) =>
+                          playMoveInWorkspace({ from, to, promotion })
+                        }
+                      />
+                    </div>
+                  </div>
 
-                  {lessonProgress?.isOnBook && lessonProgress.nextBookMoves.length > 0 && (
-                    <div className="space-y-1.5 pt-1">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                        Next Book Continuations (click to play):
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {lessonProgress.nextBookMoves.map((node) => (
+                  {/* Bottom Player Bar */}
+                  <div className="flex items-center justify-between px-3 py-2 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] flex items-center justify-center font-headline text-xs font-bold">
+                        YOU
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                          You ({orientation === 'white' ? 'White' : 'Black'})
+                        </span>
+                        <span className="text-xs text-[var(--text-secondary)]">
+                          Drag/click pieces or use Next Best Move · Custom moves are graded live
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowBestArrow((s) => !s)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-semibold border transition ${
+                          showBestArrow
+                            ? 'bg-[var(--bg-container-highest)] text-[var(--accent-primary)] border-[var(--accent-primary)]'
+                            : 'bg-[var(--bg-container-high)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                        }`}
+                        title="Toggle Stockfish best-move arrows"
+                      >
+                        {showBestArrow ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                        <span className="hidden sm:inline">Arrows</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
+                        aria-label="Flip board orientation"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition"
+                      >
+                        <ArrowUpDown className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Board Navigation & Move History Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setViewPly(0)}
+                        disabled={viewPly === 0}
+                        className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
+                        title="Start"
+                      >
+                        <ChevronFirst className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewPly((p) => Math.max(0, p - 1))}
+                        disabled={viewPly === 0}
+                        className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
+                        title="Previous move"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleNextBestMove}
+                        className="px-3 py-1.5 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 font-semibold text-xs inline-flex items-center gap-1.5 transition"
+                      >
+                        <span>Next Best Move</span>
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewPly((p) => Math.min(moves.length, p + 1))}
+                        disabled={viewPly >= moves.length}
+                        className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
+                        title="Next move"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewPly(moves.length)}
+                        disabled={viewPly >= moves.length}
+                        className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
+                        title="Latest move"
+                      >
+                        <ChevronLast className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => resetBoard(true)}
+                        className="px-2.5 py-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reset
+                      </button>
+                    </div>
+
+                    {/* Mode switcher for Learn / Practice / Review */}
+                    {activeTab !== 'vs-bot' && (
+                      <div className="flex items-center gap-1">
+                        {(['learn', 'practice', 'sandbox', 'review'] as const).map((m) => (
                           <button
-                            key={node.san}
-                            onClick={() => playMoveInWorkspace(node.san)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold transition ${
-                              node.tag === 'trap' || node.tag === 'refutation'
-                                ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                                : node.tag === 'sideline'
-                                  ? 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
-                                  : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                            key={m}
+                            onClick={() => setStudyMode(m)}
+                            className={`px-2 py-1 rounded-sm text-[11px] font-semibold capitalize transition ${
+                              studyMode === m
+                                ? 'bg-[var(--accent-secondary-container)] text-[var(--accent-on-secondary-container)]'
+                                : 'bg-[var(--bg-container-high)] text-[var(--text-secondary)]'
                             }`}
                           >
-                            <span>{node.san}</span>
-                            {node.tag && (
-                              <span className="font-sans text-[10px] opacity-80">({node.tag})</span>
-                            )}
+                            {m === 'sandbox' ? 'Free' : m}
                           </button>
                         ))}
                       </div>
+                    )}
+                  </div>
+
+                  {/* Interactive Move History Pills */}
+                  {moves.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] font-mono text-xs">
+                      {moves.map((m) => {
+                        const active = viewPly === m.ply;
+                        const meta = m.evaluation ? CLASSIFICATION_META[m.evaluation.classification] : null;
+                        return (
+                          <button
+                            key={m.id}
+                            onClick={() => setViewPly(m.ply)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm border transition ${
+                              active
+                                ? 'bg-[var(--bg-container-highest)] text-[var(--accent-primary)] border-[var(--accent-primary)] font-bold'
+                                : 'bg-[var(--bg-container-high)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--accent-primary)]'
+                            }`}
+                          >
+                            <span>
+                              {m.color === 'w' ? `${m.moveNumber}. ` : ''}
+                              {m.san}
+                            </span>
+                            {meta && <span className={`text-[10px] ${meta.textClass}`}>{meta.symbol}</span>}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
-                </div>
-              )}
-            </div>
 
-            {/* MIDDLE: Move List + Traps / Game Review */}
-            <div className="lg:col-span-3 xl:col-span-3 flex flex-col gap-3">
-              {/* Move History Box */}
-              <div className="rounded-xl border border-stone-800 bg-[#1e1c18] p-3.5 flex flex-col max-h-[340px]">
-                <div className="flex items-center justify-between border-b border-stone-800 pb-2 mb-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-stone-400">
-                    Move History
-                  </h3>
-                  <button
-                    onClick={() => {
-                      const pgnText = moves
-                        .reduce<string[]>((acc, m, idx) => {
-                          if (idx % 2 === 0) acc.push(`${m.moveNumber}. ${m.san}`);
-                          else acc[acc.length - 1] += ` ${m.san}`;
-                          return acc;
-                        }, [])
-                        .join(' ');
-                      navigator.clipboard.writeText(pgnText || '');
-                    }}
-                    className="text-[11px] text-emerald-400 hover:text-emerald-300"
-                  >
-                    Copy PGN
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto space-y-1 font-mono text-xs">
-                  {moves.length === 0 ? (
-                    <p className="font-sans text-xs text-stone-500 py-4 text-center">
-                      Play a move on the board or pick a theory continuation.
-                    </p>
+                  {/* Theory Step / Next Book Continuations / Review Card */}
+                  {studyMode === 'review' || gameReview ? (
+                    <GameReviewPanel
+                      review={gameReview}
+                      isReviewing={isReviewing}
+                      playersLabel={reviewPlayersLabel}
+                      activePly={viewPly}
+                      onSelectPly={(ply) => setViewPly(ply)}
+                      onStartReview={() => handleRunGameReview()}
+                      hasMoves={moves.length > 0}
+                    />
                   ) : (
-                    Array.from({ length: Math.ceil(moves.length / 2) }).map((_, rowIdx) => {
-                      const wMove = moves[rowIdx * 2];
-                      const bMove = moves[rowIdx * 2 + 1];
-                      return (
-                        <div key={rowIdx} className="grid grid-cols-12 items-center gap-1">
-                          <span className="col-span-2 text-stone-500">{rowIdx + 1}.</span>
-                          {wMove && (
-                            <button
-                              onClick={() => setViewPly(wMove.ply)}
-                              className={`col-span-5 flex items-center justify-between rounded px-1.5 py-1 text-left transition ${
-                                viewPly === wMove.ply
-                                  ? 'bg-emerald-600/30 text-white border border-emerald-500/50'
-                                  : 'hover:bg-stone-800 text-stone-200'
-                              }`}
-                            >
-                              <span>{wMove.san}</span>
-                              {wMove.evaluation && (
-                                <span
-                                  className={`text-[10px] font-bold ${
-                                    CLASSIFICATION_META[wMove.evaluation.classification].textClass
-                                  }`}
-                                >
-                                  {CLASSIFICATION_META[wMove.evaluation.classification].symbol}
-                                </span>
-                              )}
-                            </button>
-                          )}
-                          {bMove ? (
-                            <button
-                              onClick={() => setViewPly(bMove.ply)}
-                              className={`col-span-5 flex items-center justify-between rounded px-1.5 py-1 text-left transition ${
-                                viewPly === bMove.ply
-                                  ? 'bg-emerald-600/30 text-white border border-emerald-500/50'
-                                  : 'hover:bg-stone-800 text-stone-300'
-                              }`}
-                            >
-                              <span>{bMove.san}</span>
-                              {bMove.evaluation && (
-                                <span
-                                  className={`text-[10px] font-bold ${
-                                    CLASSIFICATION_META[bMove.evaluation.classification].textClass
-                                  }`}
-                                >
-                                  {CLASSIFICATION_META[bMove.evaluation.classification].symbol}
-                                </span>
-                              )}
-                            </button>
-                          ) : (
-                            <span className="col-span-5" />
-                          )}
+                    activeLesson &&
+                    activeTab !== 'vs-bot' && (
+                      <div className="rounded-md bg-[var(--bg-container)] border border-[var(--border-subtle)] p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 ${
+                              isGambitTab ? 'text-[var(--accent-secondary)]' : 'text-[var(--accent-primary)]'
+                            }`}
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            {lessonProgress?.isOnBook ? 'Theory Step' : 'Custom Deviation (Stockfish Active)'}
+                          </span>
+                          <button
+                            onClick={() => setActiveTab('hub')}
+                            className="text-xs font-semibold text-[var(--accent-primary)] hover:underline"
+                          >
+                            Browse All Openings &amp; Gambits →
+                          </button>
                         </div>
-                      );
-                    })
+
+                        <p className="text-sm text-[var(--text-primary)] leading-relaxed">
+                          {lessonProgress?.currentNote ||
+                            (lessonProgress?.isOnBook
+                              ? activeLesson.summary
+                              : 'You deviated from book theory—Stockfish 19 and your AI Coach are evaluating your custom variation.')}
+                        </p>
+
+                        {lessonProgress?.isOnBook && lessonProgress.nextBookMoves.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                              Book Moves:
+                            </span>
+                            {lessonProgress.nextBookMoves.map((node) => (
+                              <button
+                                key={node.san}
+                                onClick={() => playMoveInWorkspace(node.san)}
+                                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-mono text-xs font-semibold border transition ${
+                                  node.tag === 'trap' || node.tag === 'refutation'
+                                    ? 'border-rose-500/50 bg-rose-500/15 text-rose-400'
+                                    : node.tag === 'sideline'
+                                      ? 'border-[var(--accent-secondary)] bg-[var(--bg-container-high)] text-[var(--accent-secondary)]'
+                                      : 'border-[var(--accent-primary)] bg-[var(--bg-container-high)] text-[var(--accent-primary)]'
+                                }`}
+                              >
+                                <span>{node.san}</span>
+                                {node.tag && <span className="font-sans text-[10px] opacity-80">({node.tag})</span>}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
                   )}
+                </section>
+
+                {/* RIGHT STAGE: AI Chess / Gambit Coach Panel */}
+                <div className="lg:col-span-5 lg:sticky lg:top-6 lg:h-[calc(100vh-110px)]">
+                  <AiCoachPanel
+                    messages={coachMessages}
+                    isStreaming={isCoachStreaming}
+                    autoExplain={autoExplain}
+                    onToggleAutoExplain={setAutoExplain}
+                    onSendMessage={(text) => runCoachPrompt(text)}
+                    onStopStream={() => {
+                      coachAbortRef.current?.abort();
+                      setIsCoachStreaming(false);
+                    }}
+                    onPlaySuggestedMove={(uciOrSan) => playMoveInWorkspace(uciOrSan)}
+                    lastEvaluation={lastVisibleMove?.evaluation ?? null}
+                    engineLines={engineLines}
+                    isEngineBusy={isEngineBusy}
+                    openingLabel={
+                      activeTab === 'vs-bot'
+                        ? `Stockfish Skill ${botSkill}`
+                        : `${currentOpeningHeader} · ECO ${currentEco}`
+                    }
+                    isOnBook={activeLesson ? lessonProgress?.isOnBook : Boolean(recognizedOpening)}
+                    isGambitMode={isGambitTab}
+                    moveCountLabel={moves.length > 0 ? `Ply ${viewPly}/${moves.length}` : undefined}
+                  />
                 </div>
               </div>
-
-              {/* Game Review Panel OR Opening Key Ideas & Traps */}
-              {studioMode === 'review' || gameReview ? (
-                <GameReviewPanel
-                  review={gameReview}
-                  isReviewing={isReviewing}
-                  playersLabel={reviewPlayersLabel}
-                  activePly={viewPly}
-                  onSelectPly={(ply) => setViewPly(ply)}
-                  onStartReview={() => handleRunGameReview()}
-                  hasMoves={moves.length > 0}
-                />
-              ) : activeLesson ? (
-                <div className="rounded-xl border border-stone-800 bg-[#1e1c18] p-3.5 space-y-3">
-                  <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-1.5 flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Key Ideas
-                    </h4>
-                    <ul className="space-y-1 text-xs text-stone-300 list-disc pl-4">
-                      {activeLesson.keyIdeas.map((idea, i) => (
-                        <li key={i}>{idea}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  {activeLesson.trapsToKnow.length > 0 && (
-                    <div className="border-t border-stone-800 pt-2.5">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-rose-400 mb-1.5 flex items-center gap-1.5">
-                        <Bot className="h-3.5 w-3.5" />
-                        Traps & Refutations
-                      </h4>
-                      <ul className="space-y-1.5 text-xs text-stone-300">
-                        {activeLesson.trapsToKnow.map((trap, i) => (
-                          <li key={i} className="rounded bg-rose-500/10 border border-rose-500/20 px-2 py-1.5">
-                            {trap}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <GameReviewPanel
-                  review={gameReview}
-                  isReviewing={isReviewing}
-                  activePly={viewPly}
-                  onSelectPly={(ply) => setViewPly(ply)}
-                  onStartReview={() => handleRunGameReview()}
-                  hasMoves={moves.length > 0}
-                />
-              )}
             </div>
+          )}
+        </main>
+      </div>
 
-            {/* RIGHT: Persistent AI Coach Chat */}
-            <div className="lg:col-span-4 xl:col-span-4 lg:h-[calc(100vh-105px)] lg:sticky lg:top-[72px]">
-              <AiCoachPanel
-                messages={coachMessages}
-                isStreaming={isCoachStreaming}
-                autoExplain={autoExplain}
-                onToggleAutoExplain={setAutoExplain}
-                onSendMessage={(text) => runCoachPrompt(text)}
-                onStopStream={() => {
-                  coachAbortRef.current?.abort();
-                  setIsCoachStreaming(false);
-                }}
-                onPlaySuggestedMove={(uciOrSan) => {
-                  playMoveInWorkspace(uciOrSan);
-                }}
-                lastEvaluation={lastVisibleMove?.evaluation ?? null}
-                engineLines={engineLines}
-                isEngineBusy={isEngineBusy}
-                openingLabel={currentOpeningHeader}
-                isOnBook={activeLesson ? lessonProgress?.isOnBook : Boolean(recognizedOpening)}
-              />
-            </div>
-          </div>
-        )}
-      </main>
+      {/* Fixed Mobile Bottom Navigation (Stitch Mobile layout) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--bg-container-low)] border-t border-[var(--border-subtle)] grid grid-cols-6 py-2"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => handleSelectNavTab(item.id)}
+              className={`flex flex-col items-center gap-0.5 ${
+                active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span className="text-[10px] font-semibold">{item.mobileLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

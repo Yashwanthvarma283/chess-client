@@ -32,10 +32,12 @@ export function GameReviewPanel({
 }: GameReviewPanelProps) {
   if (isReviewing) {
     return (
-      <div className="rounded-xl border border-stone-800 bg-[#1e1c18] p-6 text-center space-y-3">
-        <Loader2 className="h-7 w-7 text-emerald-400 animate-spin mx-auto" />
-        <p className="text-sm font-semibold text-stone-100">Running Full Stockfish 19 Game Review...</p>
-        <p className="text-xs text-stone-400">
+      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] p-6 text-center space-y-3">
+        <Loader2 className="h-7 w-7 text-[var(--accent-primary)] animate-spin mx-auto" />
+        <p className="text-sm font-semibold text-[var(--text-primary)]">
+          Running Full Stockfish 19 Game Review...
+        </p>
+        <p className="text-xs text-[var(--text-secondary)]">
           Analyzing every position to compute accuracy, blunders, and best-move suggestions.
         </p>
       </div>
@@ -44,16 +46,18 @@ export function GameReviewPanel({
 
   if (!review) {
     return (
-      <div className="rounded-xl border border-stone-800 bg-[#1e1c18] p-5 text-center space-y-3">
-        <Award className="h-7 w-7 text-amber-400 mx-auto" />
-        <p className="text-sm font-semibold text-stone-100">Full-Game Stockfish Review</p>
-        <p className="text-xs text-stone-400">
-          Compute White & Black Accuracy % and classify every move like Chess.com.
+      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] p-5 text-center space-y-3">
+        <Award className="h-7 w-7 text-[var(--accent-secondary)] mx-auto" />
+        <p className="text-sm font-semibold text-[var(--text-primary)]">
+          Full-Game Stockfish Review
+        </p>
+        <p className="text-xs text-[var(--text-secondary)]">
+          Compute White &amp; Black Accuracy % and classify every move like Chess.com.
         </p>
         <button
           disabled={!hasMoves}
           onClick={onStartReview}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40 transition"
+          className="rounded px-4 py-2 text-xs font-semibold bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 disabled:opacity-40 transition"
         >
           Analyze Current Game
         </button>
@@ -62,15 +66,17 @@ export function GameReviewPanel({
   }
 
   return (
-    <div className="rounded-xl border border-stone-800 bg-[#1e1c18] p-4 space-y-3">
+    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] p-4 space-y-3">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-bold text-stone-100">Game Review Summary</h3>
-          {playersLabel && <p className="text-[11px] text-stone-400">{playersLabel}</p>}
+          <h3 className="font-headline text-sm font-bold text-[var(--text-primary)]">
+            Game Review Summary
+          </h3>
+          {playersLabel && <p className="text-[11px] text-[var(--text-secondary)]">{playersLabel}</p>}
         </div>
         <button
           onClick={onStartReview}
-          className="text-[11px] text-emerald-400 hover:text-emerald-300"
+          className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline"
         >
           Re-analyze
         </button>
@@ -78,13 +84,17 @@ export function GameReviewPanel({
 
       {/* Accuracy Cards */}
       <div className="grid grid-cols-2 gap-2.5">
-        <div className="rounded-lg border border-stone-700 bg-stone-200/10 p-2.5 text-center">
-          <div className="text-[11px] text-stone-400">White Accuracy</div>
-          <div className="font-mono text-xl font-bold text-stone-100">{review.whiteAccuracy}%</div>
+        <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] p-2.5 text-center">
+          <div className="text-[11px] text-[var(--text-secondary)]">White Accuracy</div>
+          <div className="font-mono text-xl font-bold text-[var(--accent-primary)] tabular-nums">
+            {review.whiteAccuracy}%
+          </div>
         </div>
-        <div className="rounded-lg border border-stone-700 bg-stone-900/70 p-2.5 text-center">
-          <div className="text-[11px] text-stone-400">Black Accuracy</div>
-          <div className="font-mono text-xl font-bold text-stone-100">{review.blackAccuracy}%</div>
+        <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] p-2.5 text-center">
+          <div className="text-[11px] text-[var(--text-secondary)]">Black Accuracy</div>
+          <div className="font-mono text-xl font-bold text-[var(--accent-secondary)] tabular-nums">
+            {review.blackAccuracy}%
+          </div>
         </div>
       </div>
 
@@ -98,14 +108,18 @@ export function GameReviewPanel({
           return (
             <div
               key={key}
-              className="flex items-center justify-between rounded px-2 py-1 bg-stone-900/50"
+              className="flex items-center justify-between rounded px-2 py-1 bg-[var(--bg-container-low)] border border-[var(--border-subtle)]"
             >
-              <span className="font-mono font-bold w-8 text-center text-stone-200">{wCount}</span>
-              <span className={`flex items-center gap-1.5 font-medium ${meta.textClass}`}>
+              <span className="font-mono font-bold w-8 text-center text-[var(--text-primary)]">
+                {wCount}
+              </span>
+              <span className={`flex items-center gap-1.5 font-semibold ${meta.textClass}`}>
                 <span className="font-mono">{meta.symbol}</span>
                 <span>{meta.label}</span>
               </span>
-              <span className="font-mono font-bold w-8 text-center text-stone-200">{bCount}</span>
+              <span className="font-mono font-bold w-8 text-center text-[var(--text-primary)]">
+                {bCount}
+              </span>
             </div>
           );
         })}
@@ -121,13 +135,13 @@ export function GameReviewPanel({
               <button
                 key={m.ply}
                 onClick={() => onSelectPly(m.ply)}
-                className={`w-full flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+                className={`w-full flex items-center justify-between rounded border px-2.5 py-1.5 text-left text-xs transition ${
                   activePly === m.ply
-                    ? 'border-emerald-500 bg-emerald-500/15'
-                    : 'border-stone-800 bg-stone-900/60 hover:border-stone-700'
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-container-highest)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-container-low)] hover:border-[var(--accent-primary)]'
                 }`}
               >
-                <span className="font-mono text-stone-200">
+                <span className="font-mono text-[var(--text-primary)]">
                   {m.moveNumber}.{m.color === 'b' ? '..' : ''} {m.moveSan}
                 </span>
                 <span className={`font-semibold ${meta.textClass}`}>
