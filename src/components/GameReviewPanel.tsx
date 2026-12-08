@@ -35,7 +35,7 @@ export function GameReviewPanel({
       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] p-6 text-center space-y-3">
         <Loader2 className="h-7 w-7 text-[var(--accent-primary)] animate-spin mx-auto" />
         <p className="text-sm font-semibold text-[var(--text-primary)]">
-          Running Full Stockfish 19 Game Review...
+          Running Full Game Review...
         </p>
         <p className="text-xs text-[var(--text-secondary)]">
           Analyzing every position to compute accuracy, blunders, and best-move suggestions.
@@ -49,10 +49,10 @@ export function GameReviewPanel({
       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] p-5 text-center space-y-3">
         <Award className="h-7 w-7 text-[var(--accent-secondary)] mx-auto" />
         <p className="text-sm font-semibold text-[var(--text-primary)]">
-          Full-Game Stockfish Review
+          Full-Game Review
         </p>
         <p className="text-xs text-[var(--text-secondary)]">
-          Compute White &amp; Black Accuracy % and classify every move like Chess.com.
+          Compute White &amp; Black Accuracy % and classify every move.
         </p>
         <button
           disabled={!hasMoves}

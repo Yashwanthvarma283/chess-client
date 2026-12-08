@@ -103,13 +103,13 @@ export function MyRepertoire({ stats, onPracticeLesson }: MyRepertoireProps) {
 
         <article className="p-4 rounded-md bg-[var(--bg-container)] border border-[var(--border-subtle)] flex flex-col gap-1">
           <span className="text-[11px] font-semibold tracking-wider uppercase text-[var(--text-secondary)]">
-            AI Coach Sessions
+            Practice Sessions
           </span>
           <span className="font-headline text-[40px] leading-[48px] font-bold text-[var(--text-primary)] tabular-nums">
             {stats.sessionsCount}
           </span>
           <span className="text-xs text-[var(--text-secondary)]">
-            {stats.movesReviewed} Stockfish-evaluated moves reviewed
+            {stats.movesReviewed} moves analyzed
           </span>
         </article>
       </section>

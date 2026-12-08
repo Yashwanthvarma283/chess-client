@@ -1,7 +1,12 @@
 let audioCtx: AudioContext | null = null;
+let soundsEnabled = true;
+
+export function setSoundsEnabled(enabled: boolean) {
+  soundsEnabled = enabled;
+}
 
 function getCtx(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || !soundsEnabled) return null;
   if (!audioCtx) {
     const AudioContextClass =
       window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -16,6 +21,7 @@ function getCtx(): AudioContext | null {
 }
 
 function playTone(freq: number, duration: number, type: OscillatorType = 'triangle', gain = 0.08) {
+  if (!soundsEnabled) return;
   const ctx = getCtx();
   if (!ctx) return;
 
@@ -33,6 +39,7 @@ function playTone(freq: number, duration: number, type: OscillatorType = 'triang
 }
 
 export function playChessSound(kind: 'move' | 'capture' | 'check' | 'castle' | 'blunder' | 'gameover') {
+  if (!soundsEnabled) return;
   switch (kind) {
     case 'move':
       playTone(210, 0.06, 'triangle', 0.09);

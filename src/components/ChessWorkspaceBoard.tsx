@@ -62,8 +62,8 @@ export function ChessWorkspaceBoard({
 
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
-      const maxH = Math.max(320, window.innerHeight - 190);
-      const next = Math.max(280, Math.min(Math.floor(rect.width), maxH, 600));
+      const maxH = Math.max(260, window.innerHeight - 235);
+      const next = Math.max(260, Math.min(Math.floor(rect.width), maxH, 540));
       setBoardWidth(next);
     };
 

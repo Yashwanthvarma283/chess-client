@@ -207,18 +207,9 @@ export function PlayWithFriends({
                 Play with Friends
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-1">
-                Create a private room, share the invite link, play live with synced clocks, and review the full game with Stockfish &amp; AI Coach afterward.
+                Create a private room, share the invite link, play live with synced clocks, and review the game afterward.
               </p>
             </div>
-            <span
-              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
-                connected
-                  ? 'bg-[var(--bg-container-high)] text-[var(--accent-primary)] border-[var(--accent-primary)]'
-                  : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-              }`}
-            >
-              {connected ? 'Realtime Connected' : 'Connecting...'}
-            </span>
           </div>
 
           {errorMsg && (
@@ -566,7 +557,7 @@ export function PlayWithFriends({
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 transition"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    Review with Stockfish & AI
+                    Game Review
                   </button>
                 )}
                 {(assignedColor === 'w' || assignedColor === 'b') && (
