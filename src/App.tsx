@@ -39,7 +39,12 @@ import { CatalogListPage } from './components/CatalogListPage';
 import { MyRepertoire, type RepertoireStats } from './components/MyRepertoire';
 import { PlayWithFriends } from './components/PlayWithFriends';
 import { GameReviewPanel } from './components/GameReviewPanel';
-import { SettingsPage, type AppSettings } from './components/SettingsPage';
+import {
+  SettingsPage,
+  getBotStrengthTier,
+  normalizeBotSkill,
+  type AppSettings,
+} from './components/SettingsPage';
 import { BoardEditorPage } from './components/BoardEditorPage';
 import { CLASSIFICATION_META } from './components/ClassificationBadge';
 import {
@@ -86,7 +91,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   showBestArrow: true,
   autoExplain: true,
   soundEnabled: true,
-  botSkill: 6,
+  botSkill: 8,
 };
 
 export default function App() {
@@ -98,15 +103,23 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('chess_studio_settings') || '{}');
-      return { ...DEFAULT_SETTINGS, ...saved };
+      const merged = { ...DEFAULT_SETTINGS, ...saved };
+      return { ...merged, botSkill: normalizeBotSkill(Number(merged.botSkill) || 8) };
     } catch {
       return DEFAULT_SETTINGS;
     }
   });
+  const settingsRef = useRef<AppSettings>(settings);
+  settingsRef.current = settings;
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => {
-      const next = { ...prev, ...patch };
+      const next = {
+        ...prev,
+        ...patch,
+        botSkill: normalizeBotSkill(patch.botSkill ?? prev.botSkill),
+      };
+      settingsRef.current = next;
       localStorage.setItem('chess_studio_settings', JSON.stringify(next));
       return next;
     });
@@ -405,7 +418,7 @@ export default function App() {
 
         if (!chosenUci) {
           try {
-            const reply = await getEngineMove(fen, { skillLevel: settings.botSkill });
+            const reply = await getEngineMove(fen, { skillLevel: settingsRef.current.botSkill });
             chosenUci = reply.moveUci;
           } catch {
             chosenUci = pickFallbackBotMoveUci(fen, baseMoves, targetBotColor, activeSession);
@@ -917,7 +930,7 @@ export default function App() {
           }, 260);
         } else {
           setIsBotThinking(true);
-          getEngineMove(fenAfter, { skillLevel: settings.botSkill })
+          getEngineMove(fenAfter, { skillLevel: settingsRef.current.botSkill })
             .then((botReply) =>
               playMoveInWorkspace(botReply.moveUci, {
                 skipBotReply: true,
@@ -1400,7 +1413,10 @@ export default function App() {
                   <span className="w-2.5 h-2.5 rounded-full bg-[var(--text-muted)] shrink-0" />
                   <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
                     {route === 'vs-bot'
-                      ? `Bot (${botColor === 'w' ? 'White' : 'Black'} · Level ${settings.botSkill})`
+                      ? (() => {
+                          const tier = getBotStrengthTier(settings.botSkill);
+                          return `Bot (${botColor === 'w' ? 'White' : 'Black'} · ${tier.elo} · ~${tier.accuracy}% Acc)`;
+                        })()
                       : `Opponent (${orientation === 'white' ? 'Black' : 'White'})`}
                   </span>
                   {route === 'vs-bot' && botSession.active && (
@@ -1655,7 +1671,10 @@ export default function App() {
                   isEngineBusy={isEngineBusy}
                   openingLabel={
                     route === 'vs-bot'
-                      ? `Bot Level ${settings.botSkill}`
+                      ? (() => {
+                          const tier = getBotStrengthTier(settings.botSkill);
+                          return `${tier.label} (${tier.elo} · ~${tier.accuracy}% Acc)`;
+                        })()
                       : currentEco
                         ? `${currentTitle} · ${currentEco}`
                         : currentTitle

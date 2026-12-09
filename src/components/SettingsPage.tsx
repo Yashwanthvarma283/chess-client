@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { BoardTheme } from './ChessWorkspaceBoard';
 
 export interface AppSettings {
@@ -10,18 +12,91 @@ export interface AppSettings {
   botSkill: number;
 }
 
+export interface BotStrengthTier {
+  skill: number;
+  label: string;
+  elo: string;
+  accuracy: number;
+}
+
+export const BOT_STRENGTH_TIERS: BotStrengthTier[] = [
+  { skill: 1, label: 'Beginner', elo: '~600 Elo', accuracy: 60 },
+  { skill: 4, label: 'Casual', elo: '~1000 Elo', accuracy: 72 },
+  { skill: 8, label: 'Intermediate', elo: '~1450 Elo', accuracy: 82 },
+  { skill: 12, label: 'Advanced', elo: '~1900 Elo', accuracy: 89 },
+  { skill: 16, label: 'Master', elo: '~2350 Elo', accuracy: 95 },
+  { skill: 20, label: 'Grandmaster', elo: 'Max Elo', accuracy: 99 },
+];
+
+export function normalizeBotSkill(skill: number): number {
+  let closest = BOT_STRENGTH_TIERS[0].skill;
+  let bestDiff = Infinity;
+  for (const t of BOT_STRENGTH_TIERS) {
+    const diff = Math.abs(t.skill - skill);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closest = t.skill;
+    }
+  }
+  return closest;
+}
+
+export function getBotStrengthTier(skill: number): BotStrengthTier {
+  const norm = normalizeBotSkill(skill);
+  return BOT_STRENGTH_TIERS.find((t) => t.skill === norm) ?? BOT_STRENGTH_TIERS[2];
+}
+
 interface SettingsPageProps {
   settings: AppSettings;
   onChange: (next: Partial<AppSettings>) => void;
 }
 
 export function SettingsPage({ settings, onChange }: SettingsPageProps) {
+  const [draft, setDraft] = useState<AppSettings>(() => ({
+    ...settings,
+    botSkill: normalizeBotSkill(settings.botSkill),
+  }));
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    setDraft({
+      ...settings,
+      botSkill: normalizeBotSkill(settings.botSkill),
+    });
+  }, [settings]);
+
+  const normalizedSaved: AppSettings = {
+    ...settings,
+    botSkill: normalizeBotSkill(settings.botSkill),
+  };
+
+  const hasUnsavedChanges =
+    draft.robotAutoMove !== normalizedSaved.robotAutoMove ||
+    draft.autoExplain !== normalizedSaved.autoExplain ||
+    draft.showBestArrow !== normalizedSaved.showBestArrow ||
+    draft.soundEnabled !== normalizedSaved.soundEnabled ||
+    draft.boardTheme !== normalizedSaved.boardTheme ||
+    draft.isDark !== normalizedSaved.isDark ||
+    draft.botSkill !== normalizedSaved.botSkill;
+
+  const updateDraft = (patch: Partial<AppSettings>) => {
+    setJustSaved(false);
+    setDraft((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleSave = () => {
+    onChange(draft);
+    setJustSaved(true);
+  };
+
+  const selectedTier = getBotStrengthTier(draft.botSkill);
+
   return (
     <div className="mx-auto max-w-2xl py-2 space-y-5">
       <div>
         <h1 className="font-headline text-2xl font-bold text-[var(--text-primary)]">Settings</h1>
         <p className="text-sm text-[var(--text-secondary)] mt-0.5">
-          Customize your board, practice behavior, and theme preferences.
+          Customize your board, bot strength, and practice preferences. Click Save Changes to apply.
         </p>
       </div>
 
@@ -37,15 +112,15 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
           <button
             type="button"
             role="switch"
-            aria-checked={settings.robotAutoMove}
-            onClick={() => onChange({ robotAutoMove: !settings.robotAutoMove })}
+            aria-checked={draft.robotAutoMove}
+            onClick={() => updateDraft({ robotAutoMove: !draft.robotAutoMove })}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              settings.robotAutoMove ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
+              draft.robotAutoMove ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                settings.robotAutoMove ? 'translate-x-6' : 'translate-x-1'
+                draft.robotAutoMove ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>
@@ -62,15 +137,15 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
           <button
             type="button"
             role="switch"
-            aria-checked={settings.autoExplain}
-            onClick={() => onChange({ autoExplain: !settings.autoExplain })}
+            aria-checked={draft.autoExplain}
+            onClick={() => updateDraft({ autoExplain: !draft.autoExplain })}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              settings.autoExplain ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
+              draft.autoExplain ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                settings.autoExplain ? 'translate-x-6' : 'translate-x-1'
+                draft.autoExplain ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>
@@ -87,15 +162,15 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
           <button
             type="button"
             role="switch"
-            aria-checked={settings.showBestArrow}
-            onClick={() => onChange({ showBestArrow: !settings.showBestArrow })}
+            aria-checked={draft.showBestArrow}
+            onClick={() => updateDraft({ showBestArrow: !draft.showBestArrow })}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              settings.showBestArrow ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
+              draft.showBestArrow ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                settings.showBestArrow ? 'translate-x-6' : 'translate-x-1'
+                draft.showBestArrow ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>
@@ -112,15 +187,15 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
           <button
             type="button"
             role="switch"
-            aria-checked={settings.soundEnabled}
-            onClick={() => onChange({ soundEnabled: !settings.soundEnabled })}
+            aria-checked={draft.soundEnabled}
+            onClick={() => updateDraft({ soundEnabled: !draft.soundEnabled })}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              settings.soundEnabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
+              draft.soundEnabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--bg-container-highest)] border border-[var(--border-subtle)]'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                settings.soundEnabled ? 'translate-x-6' : 'translate-x-1'
+                draft.soundEnabled ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>
@@ -145,9 +220,9 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => onChange({ boardTheme: t.id })}
+                onClick={() => updateDraft({ boardTheme: t.id })}
                 className={`inline-flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold border transition ${
-                  settings.boardTheme === t.id
+                  draft.boardTheme === t.id
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-container-highest)] text-[var(--accent-primary)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-container-low)] text-[var(--text-primary)]'
                 }`}
@@ -175,9 +250,9 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => onChange({ isDark: true })}
+              onClick={() => updateDraft({ isDark: true })}
               className={`rounded px-3 py-1.5 text-xs font-semibold border transition ${
-                settings.isDark
+                draft.isDark
                   ? 'border-[var(--accent-primary)] bg-[var(--bg-container-highest)] text-[var(--accent-primary)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-container-low)] text-[var(--text-primary)]'
               }`}
@@ -186,9 +261,9 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
             </button>
             <button
               type="button"
-              onClick={() => onChange({ isDark: false })}
+              onClick={() => updateDraft({ isDark: false })}
               className={`rounded px-3 py-1.5 text-xs font-semibold border transition ${
-                !settings.isDark
+                !draft.isDark
                   ? 'border-[var(--accent-primary)] bg-[var(--bg-container-highest)] text-[var(--accent-primary)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-container-low)] text-[var(--text-primary)]'
               }`}
@@ -198,26 +273,55 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
           </div>
         </div>
 
-        {/* Bot Difficulty */}
+        {/* Bot Difficulty & Accuracy */}
         <div className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div>
             <div className="text-sm font-semibold text-[var(--text-primary)]">Bot Strength</div>
             <div className="text-xs text-[var(--text-secondary)]">
-              Default opponent strength in Play vs Bot mode.
+              Calibrates engine Elo and target accuracy across Play vs Bot and practice responses.
             </div>
           </div>
-          <select
-            value={settings.botSkill}
-            onChange={(e) => onChange({ botSkill: Number(e.target.value) })}
-            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-container-highest)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={draft.botSkill}
+              onChange={(e) => updateDraft({ botSkill: Number(e.target.value) })}
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-container-highest)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+            >
+              {BOT_STRENGTH_TIERS.map((tier) => (
+                <option key={tier.skill} value={tier.skill}>
+                  {tier.label} ({tier.elo} · ~{tier.accuracy}% Accuracy)
+                </option>
+              ))}
+            </select>
+            <span className="rounded bg-[var(--bg-container-high)] border border-[var(--border-subtle)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-primary)]">
+              ~{selectedTier.accuracy}% Acc
+            </span>
+          </div>
+        </div>
+
+        {/* Save Bar */}
+        <div className="flex items-center justify-between gap-4 p-4 bg-[var(--bg-container-low)] rounded-b-lg">
+          <div className="text-xs">
+            {justSaved ? (
+              <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                <Check className="h-3.5 w-3.5" />
+                Settings saved and applied!
+              </span>
+            ) : hasUnsavedChanges ? (
+              <span className="text-amber-400 font-medium">You have unsaved changes.</span>
+            ) : (
+              <span className="text-[var(--text-secondary)]">All settings are up to date.</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={!hasUnsavedChanges}
+            className="inline-flex items-center gap-1.5 rounded px-4 py-2 text-xs font-semibold bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 disabled:opacity-40 transition"
           >
-            <option value={1}>Beginner (~600)</option>
-            <option value={4}>Casual (~1000)</option>
-            <option value={8}>Intermediate (~1450)</option>
-            <option value={12}>Advanced (~1900)</option>
-            <option value={16}>Master (~2350)</option>
-            <option value={20}>Grandmaster (Max)</option>
-          </select>
+            <Check className="h-3.5 w-3.5" />
+            <span>Save Changes</span>
+          </button>
         </div>
       </div>
     </div>
