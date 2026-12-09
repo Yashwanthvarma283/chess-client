@@ -41,6 +41,15 @@ import { GameReviewPanel } from './components/GameReviewPanel';
 import { SettingsPage, type AppSettings } from './components/SettingsPage';
 import { BoardEditorPage } from './components/BoardEditorPage';
 import { CLASSIFICATION_META } from './components/ClassificationBadge';
+import {
+  CONTROL_GREEN,
+  CONTROL_RED,
+  computeControlLinesFromFen,
+  flipFenTurn,
+  getOpponentLegalMovesSan,
+  isValidSquare,
+  mergeUniqueArrows,
+} from './utils/controlLines';
 import { playChessSound, setSoundsEnabled } from './utils/sounds';
 import type {
   BoardAction,
@@ -152,9 +161,10 @@ export default function App() {
   const [isReviewing, setIsReviewing] = useState(false);
   const [reviewPlayersLabel, setReviewPlayersLabel] = useState<string | undefined>(undefined);
 
-  // Coach Chat state
+  // Coach Chat & temporary explanation lines state
   const [coachMessages, setCoachMessages] = useState<CoachMessage[]>([]);
   const [isCoachStreaming, setIsCoachStreaming] = useState(false);
+  const [explainArrows, setExplainArrows] = useState<BoardArrow[]>([]);
   const coachAbortRef = useRef<AbortController | null>(null);
 
   const visibleMoves = useMemo(() => moves.slice(0, viewPly), [moves, viewPly]);
@@ -177,9 +187,10 @@ export default function App() {
   const isBoardRoute = route === 'study-board' || route === 'vs-bot';
   const isSingleScreenRoute = isBoardRoute || route === 'board-editor';
 
-  // Ensure page stays at top when switching routes
+  // Ensure page stays at top and clear temporary explanation lines when switching routes
   useEffect(() => {
     window.scrollTo(0, 0);
+    setExplainArrows([]);
   }, [route]);
 
   useEffect(() => {
@@ -211,8 +222,13 @@ export default function App() {
       ) {
         return;
       }
-      if (e.key === 'ArrowLeft') setViewPly((p) => Math.max(0, p - 1));
-      else if (e.key === 'ArrowRight') setViewPly((p) => Math.min(moves.length, p + 1));
+      if (e.key === 'ArrowLeft') {
+        setExplainArrows([]);
+        setViewPly((p) => Math.max(0, p - 1));
+      } else if (e.key === 'ArrowRight') {
+        setExplainArrows([]);
+        setViewPly((p) => Math.min(moves.length, p + 1));
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -232,13 +248,17 @@ export default function App() {
       const chessObj = new Chess(fenToUse);
       const rec = recognizeOpeningByFen(fenToUse);
       const bookProg = activeLesson ? lookupLessonProgress(activeLesson, historySan) : null;
+      const userColor: 'w' | 'b' =
+        route === 'vs-bot' ? (botColor === 'w' ? 'b' : 'w') : orientation === 'white' ? 'w' : 'b';
 
       return {
         mode: route === 'vs-bot' ? 'sandbox' : showReviewPanel ? 'review' : 'practice',
         fen: fenToUse,
         turn: chessObj.turn(),
+        userColor,
         moveHistorySan: historySan,
         legalMovesSan: chessObj.moves(),
+        opponentLegalMovesSan: getOpponentLegalMovesSan(fenToUse),
         opening: activeLesson
           ? {
               eco: activeLesson.eco,
@@ -274,7 +294,7 @@ export default function App() {
         })),
       };
     },
-    [activeLesson, currentFen, engineLines, lastVisibleMove, route, showReviewPanel, visibleMoves],
+    [activeLesson, botColor, currentFen, engineLines, lastVisibleMove, orientation, route, showReviewPanel, visibleMoves],
   );
 
   const runCoachPrompt = useCallback(
@@ -285,6 +305,7 @@ export default function App() {
       coachAbortRef.current?.abort();
       const controller = new AbortController();
       coachAbortRef.current = controller;
+      setExplainArrows([]);
 
       const userMsgId = `u-${Date.now()}`;
       const assistantMsgId = `a-${Date.now() + 1}`;
@@ -323,6 +344,9 @@ export default function App() {
 
       try {
         const queuedMoves: string[] = [];
+        let linesLabelRecorded = false;
+        const myColorNow: 'w' | 'b' =
+          route === 'vs-bot' ? (botColor === 'w' ? 'b' : 'w') : orientation === 'white' ? 'w' : 'b';
         const recordExec = (label: string) => {
           setCoachMessages((prev) =>
             prev.map((m) =>
@@ -359,10 +383,12 @@ export default function App() {
               const userColorNow = orientation === 'white' ? 'w' : 'b';
               const isOpponentTurn =
                 route === 'vs-bot' ? turnNow === botColor : turnNow !== userColorNow;
+              const isHypotheticalOtherSide = Boolean(action.side && action.side !== turnNow);
               const ok = await playMoveInWorkspace(action.move, {
                 suppressAutoCoach: true,
-                skipBotReply: isOpponentTurn,
+                skipBotReply: isOpponentTurn || isHypotheticalOtherSide,
                 explicitBaseMoves: latestBase,
+                allowOffTurnSide: action.side ?? 'auto',
               });
               if (ok) recordExec(`Played ${action.move}`);
             } else if (action.type === 'PLAY_MOVES' && Array.isArray(action.moves)) {
@@ -381,6 +407,39 @@ export default function App() {
                 recordExec(`Played ${mv}`);
               }
               queuedMoves.length = 0;
+            } else if (action.type === 'SHOW_CONTROL_LINES') {
+              const latestBase = movesRef.current.slice(0, viewPlyRef.current);
+              const latestFen =
+                latestBase.length === 0 ? START_FEN : latestBase[latestBase.length - 1].fenAfter;
+              const computed = computeControlLinesFromFen(latestFen, myColorNow, {
+                focusSquares: Array.isArray(action.focusSquares) ? action.focusSquares : undefined,
+              });
+              setExplainArrows((prev) => mergeUniqueArrows(prev, computed));
+              if (!linesLabelRecorded) {
+                linesLabelRecorded = true;
+                recordExec('Control lines');
+              }
+            } else if (action.type === 'DRAW_LINES') {
+              const nextArrows: BoardArrow[] = [];
+              for (const r of action.red ?? []) {
+                if (r && isValidSquare(r.from) && isValidSquare(r.to)) {
+                  nextArrows.push({ from: r.from, to: r.to, color: CONTROL_RED });
+                }
+              }
+              for (const g of action.green ?? []) {
+                if (g && isValidSquare(g.from) && isValidSquare(g.to)) {
+                  nextArrows.push({ from: g.from, to: g.to, color: CONTROL_GREEN });
+                }
+              }
+              if (nextArrows.length > 0) {
+                setExplainArrows((prev) => mergeUniqueArrows(prev, nextArrows));
+                if (!linesLabelRecorded) {
+                  linesLabelRecorded = true;
+                  recordExec('Control lines');
+                }
+              }
+            } else if (action.type === 'CLEAR_LINES') {
+              setExplainArrows([]);
             } else if (action.type === 'GO_BACK') {
               const steps = Math.max(1, action.steps ?? 1);
               const nextPly = Math.max(0, viewPlyRef.current - steps);
@@ -434,6 +493,7 @@ export default function App() {
         explicitBaseMoves?: PlayedMoveNode[];
         lessonOverride?: OpeningLesson | null;
         routeOverride?: PageRoute;
+        allowOffTurnSide?: 'w' | 'b' | 'auto';
       },
     ): Promise<boolean> => {
       const activeRoute = opts?.routeOverride ?? route;
@@ -441,27 +501,60 @@ export default function App() {
       const baseMoves = opts?.explicitBaseMoves ?? movesRef.current.slice(0, viewPlyRef.current);
       const baseFen =
         baseMoves.length === 0 ? START_FEN : baseMoves[baseMoves.length - 1].fenAfter;
-      const probe = new Chess(baseFen);
+      let effectiveBaseFen = baseFen;
+      let probe = new Chess(baseFen);
 
-      let played;
-      try {
+      const attemptMoveOn = (targetProbe: Chess) => {
         if (typeof moveInput === 'string') {
-          played = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(moveInput)
-            ? probe.move({
+          return /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(moveInput)
+            ? targetProbe.move({
                 from: moveInput.slice(0, 2),
                 to: moveInput.slice(2, 4),
                 promotion: moveInput[4],
               })
-            : probe.move(moveInput);
-        } else {
-          played = probe.move({
-            from: moveInput.from,
-            to: moveInput.to,
-            promotion: moveInput.promotion ?? 'q',
-          });
+            : targetProbe.move(moveInput);
         }
-      } catch {
-        return false;
+        return targetProbe.move({
+          from: moveInput.from,
+          to: moveInput.to,
+          promotion: moveInput.promotion ?? 'q',
+        });
+      };
+
+      let played = null;
+      const mustTryOtherSide =
+        Boolean(opts?.allowOffTurnSide) &&
+        opts?.allowOffTurnSide !== 'auto' &&
+        opts?.allowOffTurnSide !== probe.turn();
+
+      if (!mustTryOtherSide) {
+        try {
+          played = attemptMoveOn(probe);
+        } catch {
+          played = null;
+        }
+      }
+
+      if (!played && opts?.allowOffTurnSide) {
+        const targetSide =
+          opts.allowOffTurnSide === 'auto'
+            ? probe.turn() === 'w'
+              ? 'b'
+              : 'w'
+            : opts.allowOffTurnSide;
+        const flipped = flipFenTurn(baseFen, targetSide);
+        if (flipped) {
+          try {
+            const altProbe = new Chess(flipped);
+            played = attemptMoveOn(altProbe);
+            if (played) {
+              probe = altProbe;
+              effectiveBaseFen = flipped;
+            }
+          } catch {
+            played = null;
+          }
+        }
       }
 
       if (!played) return false;
@@ -488,7 +581,7 @@ export default function App() {
         uci,
         from: played.from,
         to: played.to,
-        fenBefore: baseFen,
+        fenBefore: effectiveBaseFen,
         fenAfter,
         isBook,
         stepNote,
@@ -584,7 +677,7 @@ export default function App() {
 
       // Run fast move evaluation & AI Coach in parallel without blocking the board
       setIsEngineBusy(true);
-      evaluateMove(baseFen, uci, { depth: 11, isBook })
+      evaluateMove(effectiveBaseFen, uci, { depth: 11, isBook })
         .then((res) => {
           const evalResult = res.evaluation;
           if (evalResult.classification === 'blunder') {
@@ -648,6 +741,7 @@ export default function App() {
     setActiveLesson(lesson);
     setShowReviewPanel(false);
     setRoute('study-board');
+    setExplainArrows([]);
     movesRef.current = [];
     viewPlyRef.current = 0;
     setMoves([]);
@@ -682,6 +776,7 @@ export default function App() {
   };
 
   const resetBoard = () => {
+    setExplainArrows([]);
     movesRef.current = [];
     viewPlyRef.current = 0;
     setMoves([]);
@@ -714,6 +809,7 @@ export default function App() {
   };
 
   const handleNextBestMove = () => {
+    setExplainArrows([]);
     if (lessonProgress?.isOnBook && lessonProgress.nextBookMoves[0]) {
       playMoveInWorkspace(lessonProgress.nextBookMoves[0].san);
       return;
@@ -765,6 +861,7 @@ export default function App() {
   };
 
   const boardArrows = useMemo<BoardArrow[]>(() => {
+    if (explainArrows.length > 0) return explainArrows;
     if (!settings.showBestArrow) return [];
     const arrows: BoardArrow[] = [];
     const topMove = engineLines[0]?.pvUci[0];
@@ -1106,26 +1203,47 @@ export default function App() {
                         : null
                     }
                     arrows={boardArrows}
-                    onMove={(from, to, promotion) =>
-                      playMoveInWorkspace({ from, to, promotion })
-                    }
+                    onMove={(from, to, promotion) => {
+                      setExplainArrows([]);
+                      return playMoveInWorkspace({ from, to, promotion });
+                    }}
                   />
                 </div>
               </div>
 
               {/* Bottom Player Bar */}
-              <div className="shrink-0 flex items-center justify-between px-3 py-1.5 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)]" />
-                  <span className="text-sm font-semibold text-[var(--text-primary)]">
+              <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] shrink-0" />
+                  <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
                     You ({orientation === 'white' ? 'White' : 'Black'})
                   </span>
                 </div>
+                {explainArrows.length > 0 && (
+                  <div className="flex items-center gap-2 rounded bg-[var(--bg-container-high)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      Yours
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-rose-400 font-medium">
+                      <span className="w-2 h-2 rounded-full bg-rose-400" />
+                      Opponent
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExplainArrows([])}
+                      className="ml-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      title="Hide explanation lines"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
                   aria-label="Flip board orientation"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition shrink-0"
                 >
                   <ArrowUpDown className="h-4 w-4" />
                 </button>
@@ -1136,7 +1254,10 @@ export default function App() {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setViewPly(0)}
+                    onClick={() => {
+                      setExplainArrows([]);
+                      setViewPly(0);
+                    }}
                     disabled={viewPly === 0}
                     className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
                     title="Start"
@@ -1145,7 +1266,10 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setViewPly((p) => Math.max(0, p - 1))}
+                    onClick={() => {
+                      setExplainArrows([]);
+                      setViewPly((p) => Math.max(0, p - 1));
+                    }}
                     disabled={viewPly === 0}
                     className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
                     title="Previous"
@@ -1162,7 +1286,10 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setViewPly((p) => Math.min(moves.length, p + 1))}
+                    onClick={() => {
+                      setExplainArrows([]);
+                      setViewPly((p) => Math.min(moves.length, p + 1));
+                    }}
                     disabled={viewPly >= moves.length}
                     className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
                     title="Next"
@@ -1171,7 +1298,10 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setViewPly(moves.length)}
+                    onClick={() => {
+                      setExplainArrows([]);
+                      setViewPly(moves.length);
+                    }}
                     disabled={viewPly >= moves.length}
                     className="p-1.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-30"
                     title="Latest"
@@ -1196,7 +1326,10 @@ export default function App() {
                     return (
                       <button
                         key={m.id}
-                        onClick={() => setViewPly(m.ply)}
+                        onClick={() => {
+                          setExplainArrows([]);
+                          setViewPly(m.ply);
+                        }}
                         className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border transition ${
                           active
                             ? 'bg-[var(--bg-container-highest)] text-[var(--accent-primary)] border-[var(--accent-primary)] font-bold'
@@ -1240,7 +1373,10 @@ export default function App() {
                     coachAbortRef.current?.abort();
                     setIsCoachStreaming(false);
                   }}
-                  onPlaySuggestedMove={(uciOrSan) => playMoveInWorkspace(uciOrSan)}
+                  onPlaySuggestedMove={(uciOrSan) => {
+                    setExplainArrows([]);
+                    playMoveInWorkspace(uciOrSan);
+                  }}
                   lastEvaluation={lastVisibleMove?.evaluation ?? null}
                   engineLines={engineLines}
                   isEngineBusy={isEngineBusy}

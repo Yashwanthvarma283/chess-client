@@ -10,8 +10,10 @@ export interface CoachContextPayload {
   mode: 'learn' | 'practice' | 'sandbox' | 'review' | 'multiplayer';
   fen: string;
   turn: 'w' | 'b';
+  userColor?: 'w' | 'b';
   moveHistorySan: string[];
   legalMovesSan?: string[];
+  opponentLegalMovesSan?: string[];
   isEditor?: boolean;
   opening?: {
     eco: string;

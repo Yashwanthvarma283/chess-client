@@ -41,4 +41,34 @@ describe('createActionStreamParser', () => {
       { type: 'SET_PIECE', square: 'd4', piece: 'wQ' },
     ]);
   });
+
+  it('parses hypothetical side moves, SHOW_CONTROL_LINES, and DRAW_LINES', () => {
+    let visible = '';
+    const actions: BoardAction[] = [];
+    const parser = createActionStreamParser(
+      (t) => {
+        visible += t;
+      },
+      (a) => actions.push(a),
+    );
+
+    parser.push(
+      '[[ACTION:{"type":"PLAY_MOVE","move":"Qd4","side":"b"}]]' +
+        '[[ACTION:{"type":"SHOW_CONTROL_LINES","focusSquares":["d4"]}]]' +
+        '[[ACTION:{"type":"DRAW_LINES","green":[{"from":"f3","to":"d4"}],"red":[{"from":"d4","to":"f2"}]}]]' +
+        'If Black plays Qd4, red shows threats and green shows defenders.',
+    );
+    parser.flush();
+
+    expect(visible).toBe('If Black plays Qd4, red shows threats and green shows defenders.');
+    expect(actions).toEqual([
+      { type: 'PLAY_MOVE', move: 'Qd4', side: 'b' },
+      { type: 'SHOW_CONTROL_LINES', focusSquares: ['d4'] },
+      {
+        type: 'DRAW_LINES',
+        green: [{ from: 'f3', to: 'd4' }],
+        red: [{ from: 'd4', to: 'f2' }],
+      },
+    ]);
+  });
 });

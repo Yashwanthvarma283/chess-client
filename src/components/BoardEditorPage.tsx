@@ -8,11 +8,22 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { analyzePosition, streamCoachChat, type CoachContextPayload } from '../services/api';
 import { AiCoachPanel } from './AiCoachPanel';
 import { EvalBar } from './EvalBar';
 import type { BoardTheme } from './ChessWorkspaceBoard';
+import {
+  CONTROL_GREEN,
+  CONTROL_RED,
+  computeControlLinesFromPieces,
+  flipFenTurn,
+  getOpponentLegalMovesSan,
+  isValidSquare,
+  mergeUniqueArrows,
+  type ControlArrow,
+} from '../utils/controlLines';
 import { playChessSound } from '../utils/sounds';
 import type { BoardAction, CoachMessage, EngineLine } from '../types/chess';
 
@@ -173,9 +184,11 @@ export function BoardEditorPage({
   const [evalDisplay, setEvalDisplay] = useState('0.00');
   const [isEngineBusy, setIsEngineBusy] = useState(false);
 
-  // Coach chat state
+  // Coach chat & control lines state
   const [coachMessages, setCoachMessages] = useState<CoachMessage[]>([]);
   const [isCoachStreaming, setIsCoachStreaming] = useState(false);
+  const [showControlLines, setShowControlLines] = useState(false);
+  const [explainArrows, setExplainArrows] = useState<ControlArrow[]>([]);
   const coachAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -242,6 +255,7 @@ export function BoardEditorPage({
 
   const handleSquareClick = (square: Square) => {
     if (tool === 'move') return;
+    setExplainArrows([]);
     playChessSound('move');
     setPieces((prev) => {
       const next = { ...prev };
@@ -262,6 +276,7 @@ export function BoardEditorPage({
 
   const handlePieceDrop = (sourceSquare: Square, targetSquare: Square): boolean => {
     if (sourceSquare === targetSquare) return false;
+    setExplainArrows([]);
     playChessSound('move');
     setPieces((prev) => {
       const moving = prev[sourceSquare];
@@ -276,6 +291,7 @@ export function BoardEditorPage({
 
   const handlePlaySuggestedMove = (uciOrSan: string) => {
     if (!validation.valid) return;
+    setExplainArrows([]);
     try {
       const c = new Chess(currentFen);
       const m = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uciOrSan)
@@ -296,6 +312,7 @@ export function BoardEditorPage({
 
   const handleLoadFen = (e: React.FormEvent) => {
     e.preventDefault();
+    setExplainArrows([]);
     try {
       const c = new Chess(fenInput.trim());
       setPieces(fenToPiecesMap(c.fen()));
@@ -317,15 +334,19 @@ export function BoardEditorPage({
       coachAbortRef.current?.abort();
       const controller = new AbortController();
       coachAbortRef.current = controller;
+      setExplainArrows([]);
 
       const userMsgId = `u-${Date.now()}`;
       const assistantMsgId = `a-${Date.now() + 1}`;
       let legalMovesSan: string[] = [];
+      let opponentLegalMovesSan: string[] = [];
       if (validation.valid) {
         try {
           legalMovesSan = new Chess(currentFen).moves();
+          opponentLegalMovesSan = getOpponentLegalMovesSan(currentFen);
         } catch {
           legalMovesSan = [];
+          opponentLegalMovesSan = [];
         }
       }
 
@@ -334,8 +355,10 @@ export function BoardEditorPage({
         isEditor: true,
         fen: currentFen,
         turn,
+        userColor: orientation === 'white' ? 'w' : 'b',
         moveHistorySan: [],
         legalMovesSan,
+        opponentLegalMovesSan,
         engineLines: engineLines.slice(0, 3).map((l) => ({
           multipv: l.multipv,
           evalDisplay: l.evalDisplay,
@@ -376,6 +399,8 @@ export function BoardEditorPage({
 
       let workingPieces = { ...pieces };
       let workingTurn = turn;
+      let workingOrientation = orientation;
+      let linesLabelRecorded = false;
 
       try {
         await streamCoachChat({
@@ -431,7 +456,8 @@ export function BoardEditorPage({
               setCastling({ K: true, Q: true, k: true, q: true });
               recordExec('Board reset');
             } else if (action.type === 'FLIP_BOARD') {
-              setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+              workingOrientation = workingOrientation === 'white' ? 'black' : 'white';
+              setOrientation(workingOrientation);
               recordExec('Board flipped');
             } else if (action.type === 'LOAD_FEN' && action.fen) {
               try {
@@ -448,14 +474,33 @@ export function BoardEditorPage({
             } else if (action.type === 'PLAY_MOVE' && action.move) {
               try {
                 const fenNow = piecesMapToFen(workingPieces, workingTurn, castling);
-                const c = new Chess(fenNow);
-                const m = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(action.move)
-                  ? c.move({
-                      from: action.move.slice(0, 2),
-                      to: action.move.slice(2, 4),
-                      promotion: action.move[4],
-                    })
-                  : c.move(action.move);
+                const tryExecOn = (c: Chess) =>
+                  /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(action.move)
+                    ? c.move({
+                        from: action.move.slice(0, 2),
+                        to: action.move.slice(2, 4),
+                        promotion: action.move[4],
+                      })
+                    : c.move(action.move);
+
+                let c = new Chess(fenNow);
+                let m = null;
+                if (!action.side || action.side === c.turn()) {
+                  try {
+                    m = tryExecOn(c);
+                  } catch {
+                    m = null;
+                  }
+                }
+                if (!m) {
+                  const targetSide = action.side ?? (workingTurn === 'w' ? 'b' : 'w');
+                  const flipped = flipFenTurn(fenNow, targetSide);
+                  if (flipped) {
+                    const altC = new Chess(flipped);
+                    m = tryExecOn(altC);
+                    if (m) c = altC;
+                  }
+                }
                 if (m) {
                   workingPieces = fenToPiecesMap(c.fen());
                   workingTurn = c.turn();
@@ -484,6 +529,37 @@ export function BoardEditorPage({
               } catch {
                 // ignore
               }
+            } else if (action.type === 'SHOW_CONTROL_LINES') {
+              const myColor = workingOrientation === 'white' ? 'w' : 'b';
+              const computed = computeControlLinesFromPieces(workingPieces, myColor, {
+                focusSquares: Array.isArray(action.focusSquares) ? action.focusSquares : undefined,
+              });
+              setExplainArrows((prev) => mergeUniqueArrows(prev, computed));
+              if (!linesLabelRecorded) {
+                linesLabelRecorded = true;
+                recordExec('Control lines');
+              }
+            } else if (action.type === 'DRAW_LINES') {
+              const nextArrows: ControlArrow[] = [];
+              for (const r of action.red ?? []) {
+                if (r && isValidSquare(r.from) && isValidSquare(r.to)) {
+                  nextArrows.push({ from: r.from, to: r.to, color: CONTROL_RED });
+                }
+              }
+              for (const g of action.green ?? []) {
+                if (g && isValidSquare(g.from) && isValidSquare(g.to)) {
+                  nextArrows.push({ from: g.from, to: g.to, color: CONTROL_GREEN });
+                }
+              }
+              if (nextArrows.length > 0) {
+                setExplainArrows((prev) => mergeUniqueArrows(prev, nextArrows));
+                if (!linesLabelRecorded) {
+                  linesLabelRecorded = true;
+                  recordExec('Control lines');
+                }
+              }
+            } else if (action.type === 'CLEAR_LINES') {
+              setExplainArrows([]);
             }
           },
         });
@@ -502,10 +578,23 @@ export function BoardEditorPage({
         }
       }
     },
-    [castling, coachMessages, currentFen, engineLines, pieces, turn, validation.valid],
+    [castling, coachMessages, currentFen, engineLines, orientation, pieces, turn, validation.valid],
   );
 
+  const persistentControlArrows = useMemo(() => {
+    if (!showControlLines) return [];
+    const myColor: 'w' | 'b' = orientation === 'white' ? 'w' : 'b';
+    return computeControlLinesFromPieces(pieces, myColor);
+  }, [orientation, pieces, showControlLines]);
+
   const arrows = useMemo(() => {
+    if (showControlLines) {
+      const merged = mergeUniqueArrows(persistentControlArrows, explainArrows);
+      return merged.map((a) => [a.from as Square, a.to as Square, a.color] as [Square, Square, string]);
+    }
+    if (explainArrows.length > 0) {
+      return explainArrows.map((a) => [a.from as Square, a.to as Square, a.color] as [Square, Square, string]);
+    }
     if (!showSuggestingArrows || !validation.valid || !bestMoveUci || bestMoveUci.length < 4) {
       return [];
     }
@@ -516,7 +605,14 @@ export function BoardEditorPage({
         string,
       ],
     ];
-  }, [bestMoveUci, showSuggestingArrows, validation.valid]);
+  }, [
+    bestMoveUci,
+    explainArrows,
+    persistentControlArrows,
+    showControlLines,
+    showSuggestingArrows,
+    validation.valid,
+  ]);
 
   return (
     <div className="mx-auto max-w-[1440px] h-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -587,7 +683,10 @@ export function BoardEditorPage({
             </button>
             <button
               type="button"
-              onClick={() => setPieces({ e1: 'wK', e8: 'bK' })}
+              onClick={() => {
+                setExplainArrows([]);
+                setPieces({ e1: 'wK', e8: 'bK' });
+              }}
               title="Clear board (keep Kings)"
               className="p-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-container-low)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
@@ -596,6 +695,7 @@ export function BoardEditorPage({
             <button
               type="button"
               onClick={() => {
+                setExplainArrows([]);
                 setPieces(fenToPiecesMap(new Chess().fen()));
                 setTurn('w');
                 setCastling({ K: true, Q: true, k: true, q: true });
@@ -649,7 +749,10 @@ export function BoardEditorPage({
               <div className="inline-flex rounded bg-[var(--bg-container-low)] border border-[var(--border-subtle)] p-0.5 gap-0.5">
                 <button
                   type="button"
-                  onClick={() => setTurn('w')}
+                  onClick={() => {
+                    setExplainArrows([]);
+                    setTurn('w');
+                  }}
                   className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
                     turn === 'w'
                       ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
@@ -660,7 +763,10 @@ export function BoardEditorPage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTurn('b')}
+                  onClick={() => {
+                    setExplainArrows([]);
+                    setTurn('b');
+                  }}
                   className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
                     turn === 'b'
                       ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
@@ -672,8 +778,41 @@ export function BoardEditorPage({
               </div>
             </div>
 
-            {/* Best Move Result Pill */}
-            <div className="flex items-center gap-2">
+            {/* Best Move Result Pill + Persistent Control Lines Toggle + Flip */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showControlLines}
+                onClick={() => setShowControlLines((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border transition ${
+                  showControlLines
+                    ? 'bg-[var(--bg-container-highest)] border-[var(--accent-primary)] text-[var(--text-primary)]'
+                    : 'bg-[var(--bg-container-low)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]'
+                }`}
+                title="Toggle persistent Green (Your control) and Red (Opponent control) lines"
+              >
+                <span className="inline-flex items-center gap-0.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span className="w-2 h-2 rounded-full bg-rose-400" />
+                </span>
+                <span>Control Lines: {showControlLines ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {!showControlLines && explainArrows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setExplainArrows([])}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bg-container-high)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  title="Hide explanation lines"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                  <span>Hide lines</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+
               {validation.valid ? (
                 bestMoveSan ? (
                   <button

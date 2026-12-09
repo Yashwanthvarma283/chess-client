@@ -89,12 +89,19 @@ export interface OpeningLesson {
 }
 
 export type BoardAction =
-  | { type: 'PLAY_MOVE'; move: string }
+  | { type: 'PLAY_MOVE'; move: string; side?: 'w' | 'b' }
   | { type: 'PLAY_MOVES'; moves: string[] }
   | { type: 'GO_BACK'; steps?: number }
   | { type: 'GO_FORWARD'; steps?: number }
   | { type: 'RESET_BOARD' }
   | { type: 'FLIP_BOARD' }
+  | { type: 'SHOW_CONTROL_LINES'; focusSquares?: string[] }
+  | {
+      type: 'DRAW_LINES';
+      green?: Array<{ from: string; to: string }>;
+      red?: Array<{ from: string; to: string }>;
+    }
+  | { type: 'CLEAR_LINES' }
   | { type: 'SET_PIECE'; square: string; piece: string | null }
   | { type: 'SET_TURN'; turn: 'w' | 'b' }
   | { type: 'CLEAR_BOARD' }
