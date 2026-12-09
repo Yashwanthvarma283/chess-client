@@ -102,6 +102,15 @@ export type BoardAction =
       red?: Array<{ from: string; to: string }>;
     }
   | { type: 'CLEAR_LINES' }
+  | {
+      type: 'SET_SESSION_STRATEGY';
+      openingName?: string;
+      preferredMoves?: string[];
+      styleRule?: string;
+      directive?: string;
+      botColor?: 'w' | 'b';
+    }
+  | { type: 'SET_BOT_COLOR'; color: 'w' | 'b' }
   | { type: 'SET_PIECE'; square: string; piece: string | null }
   | { type: 'SET_TURN'; turn: 'w' | 'b' }
   | { type: 'CLEAR_BOARD' }

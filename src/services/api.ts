@@ -15,6 +15,13 @@ export interface CoachContextPayload {
   legalMovesSan?: string[];
   opponentLegalMovesSan?: string[];
   isEditor?: boolean;
+  session?: {
+    active: boolean;
+    openingName?: string;
+    styleRule?: string;
+    directives: string[];
+    botColor?: 'w' | 'b';
+  };
   opening?: {
     eco: string;
     name: string;

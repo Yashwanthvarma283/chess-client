@@ -14,6 +14,7 @@ import {
   Play,
   RotateCcw,
   Settings as SettingsIcon,
+  Square as SquareIcon,
   Swords,
   Users,
   X,
@@ -50,6 +51,12 @@ import {
   isValidSquare,
   mergeUniqueArrows,
 } from './utils/controlLines';
+import {
+  INITIAL_BOT_SESSION,
+  pickFallbackBotMoveUci,
+  selectSessionMoveUci,
+  type BotSessionState,
+} from './utils/botSessionStrategy';
 import { playChessSound, setSoundsEnabled } from './utils/sounds';
 import type {
   BoardAction,
@@ -152,9 +159,32 @@ export default function App() {
   const [evalDisplay, setEvalDisplay] = useState<string>('+0.2');
   const [isEngineBusy, setIsEngineBusy] = useState(false);
 
-  // Vs Bot state
+  // Vs Bot state & Practice Session state
   const [botColor, setBotColor] = useState<'w' | 'b'>('b');
   const [isBotThinking, setIsBotThinking] = useState(false);
+  const [botSession, setBotSession] = useState<BotSessionState>(INITIAL_BOT_SESSION);
+  const botColorRef = useRef<'w' | 'b'>('b');
+  const routeRef = useRef<PageRoute>(route);
+  const botRequestIdRef = useRef<number>(0);
+  const botSessionRef = useRef<BotSessionState>(INITIAL_BOT_SESSION);
+  const playMoveRef = useRef<
+    | ((
+        moveInput: { from: string; to: string; promotion?: string } | string,
+        opts?: {
+          skipBotReply?: boolean;
+          suppressAutoCoach?: boolean;
+          explicitBaseMoves?: PlayedMoveNode[];
+          lessonOverride?: OpeningLesson | null;
+          routeOverride?: PageRoute;
+          allowOffTurnSide?: 'w' | 'b' | 'auto';
+          botColorOverride?: 'w' | 'b';
+        },
+      ) => Promise<boolean>)
+    | null
+  >(null);
+  botColorRef.current = botColor;
+  routeRef.current = route;
+  botSessionRef.current = botSession;
 
   // Game Review state
   const [gameReview, setGameReview] = useState<GameReviewResult | null>(null);
@@ -249,7 +279,13 @@ export default function App() {
       const rec = recognizeOpeningByFen(fenToUse);
       const bookProg = activeLesson ? lookupLessonProgress(activeLesson, historySan) : null;
       const userColor: 'w' | 'b' =
-        route === 'vs-bot' ? (botColor === 'w' ? 'b' : 'w') : orientation === 'white' ? 'w' : 'b';
+        route === 'vs-bot'
+          ? botColorRef.current === 'w'
+            ? 'b'
+            : 'w'
+          : orientation === 'white'
+            ? 'w'
+            : 'b';
 
       return {
         mode: route === 'vs-bot' ? 'sandbox' : showReviewPanel ? 'review' : 'practice',
@@ -259,6 +295,16 @@ export default function App() {
         moveHistorySan: historySan,
         legalMovesSan: chessObj.moves(),
         opponentLegalMovesSan: getOpponentLegalMovesSan(fenToUse),
+        session:
+          route === 'vs-bot' && botSessionRef.current.active
+            ? {
+                active: true,
+                openingName: botSessionRef.current.openingName,
+                styleRule: botSessionRef.current.styleRule,
+                directives: botSessionRef.current.directives,
+                botColor: botColorRef.current,
+              }
+            : undefined,
         opening: activeLesson
           ? {
               eco: activeLesson.eco,
@@ -294,8 +340,171 @@ export default function App() {
         })),
       };
     },
-    [activeLesson, botColor, currentFen, engineLines, lastVisibleMove, orientation, route, showReviewPanel, visibleMoves],
+    [activeLesson, currentFen, engineLines, lastVisibleMove, orientation, route, showReviewPanel, visibleMoves],
   );
+
+  const triggerBotMove = useCallback(
+    async (
+      baseMoves: PlayedMoveNode[],
+      fen: string,
+      targetBotColor: 'w' | 'b',
+      sessionOverride?: BotSessionState,
+    ) => {
+      let probeCheck: Chess;
+      try {
+        probeCheck = new Chess(fen);
+      } catch {
+        return;
+      }
+      if (probeCheck.isGameOver() || probeCheck.turn() !== targetBotColor) return;
+
+      const reqId = ++botRequestIdRef.current;
+      const activeSession = sessionOverride ?? botSessionRef.current;
+      setIsBotThinking(true);
+
+      try {
+        let chosenUci: string | null = null;
+
+        if (activeSession.active) {
+          if (baseMoves.length === 0) {
+            const openingPick = selectSessionMoveUci(
+              fen,
+              baseMoves,
+              targetBotColor,
+              activeSession,
+              undefined,
+            );
+            if (openingPick) {
+              await new Promise((r) => setTimeout(r, 180));
+              chosenUci = openingPick;
+            }
+          }
+
+          if (!chosenUci) {
+            try {
+              const analysis = await analyzePosition(fen, { depth: 9, multiPV: 6 });
+              if (botRequestIdRef.current !== reqId) return;
+              chosenUci = selectSessionMoveUci(
+                fen,
+                baseMoves,
+                targetBotColor,
+                activeSession,
+                analysis.lines,
+              );
+            } catch {
+              chosenUci = selectSessionMoveUci(
+                fen,
+                baseMoves,
+                targetBotColor,
+                activeSession,
+                undefined,
+              );
+            }
+          }
+        }
+
+        if (!chosenUci) {
+          try {
+            const reply = await getEngineMove(fen, { skillLevel: settings.botSkill });
+            chosenUci = reply.moveUci;
+          } catch {
+            chosenUci = pickFallbackBotMoveUci(fen, baseMoves, targetBotColor, activeSession);
+          }
+        }
+
+        if (!chosenUci || botRequestIdRef.current !== reqId || routeRef.current !== 'vs-bot') {
+          return;
+        }
+
+        await playMoveRef.current?.(chosenUci, {
+          skipBotReply: true,
+          suppressAutoCoach: true,
+          explicitBaseMoves: baseMoves,
+          routeOverride: 'vs-bot',
+          botColorOverride: targetBotColor,
+        });
+      } finally {
+        if (botRequestIdRef.current === reqId) {
+          setIsBotThinking(false);
+        }
+      }
+    },
+    [settings.botSkill],
+  );
+
+  const switchVsBotSide = useCallback(
+    (userPlays: 'w' | 'b') => {
+      const nextBotColor: 'w' | 'b' = userPlays === 'w' ? 'b' : 'w';
+      ++botRequestIdRef.current;
+      setIsBotThinking(false);
+      setExplainArrows([]);
+      botColorRef.current = nextBotColor;
+      setBotColor(nextBotColor);
+      setOrientation(userPlays === 'w' ? 'white' : 'black');
+      movesRef.current = [];
+      viewPlyRef.current = 0;
+      setMoves([]);
+      setViewPly(0);
+      setGameReview(null);
+      if (nextBotColor === 'w') {
+        triggerBotMove([], START_FEN, 'w');
+      }
+    },
+    [triggerBotMove],
+  );
+
+  const handleStartBotSession = useCallback(() => {
+    ++botRequestIdRef.current;
+    coachAbortRef.current?.abort();
+    setIsCoachStreaming(false);
+    setIsBotThinking(false);
+    setExplainArrows([]);
+    const nextSession: BotSessionState = {
+      active: true,
+      openingName: undefined,
+      preferredMoves: [],
+      styleRule: undefined,
+      directives: [],
+    };
+    botSessionRef.current = nextSession;
+    setBotSession(nextSession);
+    movesRef.current = [];
+    viewPlyRef.current = 0;
+    setMoves([]);
+    setViewPly(0);
+    setGameReview(null);
+    setCoachMessages([
+      {
+        id: `session-start-${Date.now()}`,
+        role: 'assistant',
+        content:
+          'Session started! Tell me any opening, system (like "Play with the London System"), or command for this session. I will remember everything until you click Stop Session.',
+        timestamp: Date.now(),
+      },
+    ]);
+    if (botColorRef.current === 'w') {
+      triggerBotMove([], START_FEN, 'w', nextSession);
+    }
+  }, [triggerBotMove]);
+
+  const handleStopBotSession = useCallback(() => {
+    ++botRequestIdRef.current;
+    coachAbortRef.current?.abort();
+    setIsCoachStreaming(false);
+    setIsBotThinking(false);
+    setExplainArrows([]);
+    botSessionRef.current = INITIAL_BOT_SESSION;
+    setBotSession(INITIAL_BOT_SESSION);
+    setCoachMessages([]);
+    movesRef.current = [];
+    viewPlyRef.current = 0;
+    setMoves([]);
+    setViewPly(0);
+    setGameReview(null);
+    if (botColorRef.current === 'w') {
+      triggerBotMove([], START_FEN, 'w', INITIAL_BOT_SESSION);
+    }
+  }, [triggerBotMove]);
 
   const runCoachPrompt = useCallback(
     async (
@@ -440,6 +649,72 @@ export default function App() {
               }
             } else if (action.type === 'CLEAR_LINES') {
               setExplainArrows([]);
+            } else if (action.type === 'SET_BOT_COLOR' && (action.color === 'w' || action.color === 'b')) {
+              if (routeRef.current === 'vs-bot') {
+                switchVsBotSide(action.color === 'w' ? 'b' : 'w');
+                recordExec(`Bot plays ${action.color === 'w' ? 'White' : 'Black'}`);
+              }
+            } else if (action.type === 'SET_SESSION_STRATEGY') {
+              if (routeRef.current === 'vs-bot') {
+                const prevSession = botSessionRef.current;
+                const directiveText = action.directive?.trim() || userText.trim();
+                const nextDirectives = prevSession.directives.includes(directiveText)
+                  ? prevSession.directives
+                  : [...prevSession.directives, directiveText].slice(-12);
+                const nextSession: BotSessionState = {
+                  active: true,
+                  openingName: action.openingName ?? prevSession.openingName,
+                  preferredMoves:
+                    Array.isArray(action.preferredMoves) && action.preferredMoves.length > 0
+                      ? action.preferredMoves
+                      : prevSession.preferredMoves,
+                  styleRule: action.styleRule ?? prevSession.styleRule,
+                  directives: nextDirectives,
+                };
+                botSessionRef.current = nextSession;
+                setBotSession(nextSession);
+
+                const nextBotColor =
+                  action.botColor === 'w' || action.botColor === 'b'
+                    ? action.botColor
+                    : botColorRef.current;
+
+                if (nextBotColor !== botColorRef.current) {
+                  botColorRef.current = nextBotColor;
+                  setBotColor(nextBotColor);
+                  setOrientation(nextBotColor === 'w' ? 'black' : 'white');
+                }
+
+                recordExec(nextSession.openingName ? `Session: ${nextSession.openingName}` : 'Session rule saved');
+
+                const currentMoves = movesRef.current.slice(0, viewPlyRef.current);
+                const shouldRestartOpening =
+                  nextSession.preferredMoves.length > 0 &&
+                  (currentMoves.length === 0 ||
+                    (currentMoves.length === 1 &&
+                      nextBotColor === 'w' &&
+                      currentMoves[0].san !== nextSession.preferredMoves[0]));
+
+                if (shouldRestartOpening) {
+                  ++botRequestIdRef.current;
+                  movesRef.current = [];
+                  viewPlyRef.current = 0;
+                  setMoves([]);
+                  setViewPly(0);
+                  setGameReview(null);
+                  if (nextBotColor === 'w') {
+                    triggerBotMove([], START_FEN, 'w', nextSession);
+                  }
+                } else {
+                  const latestFen =
+                    currentMoves.length === 0
+                      ? START_FEN
+                      : currentMoves[currentMoves.length - 1].fenAfter;
+                  if (new Chess(latestFen).turn() === nextBotColor) {
+                    triggerBotMove(currentMoves, latestFen, nextBotColor, nextSession);
+                  }
+                }
+              }
             } else if (action.type === 'GO_BACK') {
               const steps = Math.max(1, action.steps ?? 1);
               const nextPly = Math.max(0, viewPlyRef.current - steps);
@@ -494,6 +769,7 @@ export default function App() {
         lessonOverride?: OpeningLesson | null;
         routeOverride?: PageRoute;
         allowOffTurnSide?: 'w' | 'b' | 'auto';
+        botColorOverride?: 'w' | 'b';
       },
     ): Promise<boolean> => {
       const activeRoute = opts?.routeOverride ?? route;
@@ -658,21 +934,9 @@ export default function App() {
         activeRoute === 'vs-bot' &&
         !opts?.skipBotReply &&
         !probe.isGameOver() &&
-        probe.turn() === botColor
+        probe.turn() === (opts?.botColorOverride ?? botColorRef.current)
       ) {
-        setIsBotThinking(true);
-        getEngineMove(fenAfter, { skillLevel: settings.botSkill })
-          .then((botReply) =>
-            playMoveInWorkspace(botReply.moveUci, {
-              skipBotReply: true,
-              suppressAutoCoach: true,
-              explicitBaseMoves: nextMoves,
-              lessonOverride: lesson,
-              routeOverride: activeRoute,
-            }),
-          )
-          .catch(() => {})
-          .finally(() => setIsBotThinking(false));
+        triggerBotMove(nextMoves, fenAfter, opts?.botColorOverride ?? botColorRef.current);
       }
 
       // Run fast move evaluation & AI Coach in parallel without blocking the board
@@ -725,7 +989,6 @@ export default function App() {
     },
     [
       activeLesson,
-      botColor,
       buildCoachContext,
       orientation,
       route,
@@ -734,8 +997,10 @@ export default function App() {
       settings.autoExplain,
       settings.botSkill,
       settings.robotAutoMove,
+      triggerBotMove,
     ],
   );
+  playMoveRef.current = playMoveInWorkspace;
 
   const openLessonOnBoard = (lesson: OpeningLesson) => {
     setActiveLesson(lesson);
@@ -776,24 +1041,16 @@ export default function App() {
   };
 
   const resetBoard = () => {
+    ++botRequestIdRef.current;
+    setIsBotThinking(false);
     setExplainArrows([]);
     movesRef.current = [];
     viewPlyRef.current = 0;
     setMoves([]);
     setViewPly(0);
     setGameReview(null);
-    if (route === 'vs-bot' && botColor === 'w') {
-      setIsBotThinking(true);
-      getEngineMove(START_FEN, { skillLevel: settings.botSkill })
-        .then((res) =>
-          playMoveInWorkspace(res.moveUci, {
-            skipBotReply: true,
-            suppressAutoCoach: true,
-            explicitBaseMoves: [],
-            routeOverride: 'vs-bot',
-          }),
-        )
-        .finally(() => setIsBotThinking(false));
+    if (route === 'vs-bot' && botColorRef.current === 'w') {
+      triggerBotMove([], START_FEN, 'w');
     } else if (route === 'study-board' && settings.robotAutoMove && activeLesson?.color === 'b' && activeLesson.tree.length > 0) {
       const firstWhite = activeLesson.tree.find((n) => n.tag === 'mainline') ?? activeLesson.tree[0];
       setTimeout(() => {
@@ -912,12 +1169,15 @@ export default function App() {
     setMenuOpen(false);
     setShowReviewPanel(false);
     setRoute(target);
-    if (target === 'vs-bot') {
+    if (target === 'vs-bot' && !botSessionRef.current.active && route !== 'vs-bot') {
+      ++botRequestIdRef.current;
+      setIsBotThinking(false);
       setActiveLesson(null);
       movesRef.current = [];
       viewPlyRef.current = 0;
       setMoves([]);
       setViewPly(0);
+      botColorRef.current = 'b';
       setBotColor('b');
       setOrientation('white');
       setCoachMessages([]);
@@ -991,17 +1251,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setOrientation('white');
                 if (route === 'vs-bot') {
-                  setBotColor('b');
-                  movesRef.current = [];
-                  viewPlyRef.current = 0;
-                  setMoves([]);
-                  setViewPly(0);
+                  switchVsBotSide('w');
+                } else {
+                  setOrientation('white');
                 }
               }}
               className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
-                orientation === 'white'
+                (route === 'vs-bot' ? botColor === 'b' : orientation === 'white')
                   ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
@@ -1011,29 +1268,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setOrientation('black');
                 if (route === 'vs-bot') {
-                  setBotColor('w');
-                  movesRef.current = [];
-                  viewPlyRef.current = 0;
-                  setMoves([]);
-                  setViewPly(0);
-                  setIsBotThinking(true);
-                  getEngineMove(START_FEN, { skillLevel: settings.botSkill })
-                    .then((res) =>
-                      playMoveInWorkspace(res.moveUci, {
-                        skipBotReply: true,
-                        suppressAutoCoach: true,
-                        explicitBaseMoves: [],
-                        routeOverride: 'vs-bot',
-                      }),
-                    )
-                    .catch(() => {})
-                    .finally(() => setIsBotThinking(false));
+                  switchVsBotSide('b');
+                } else {
+                  setOrientation('black');
                 }
               }}
               className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
-                orientation === 'black'
+                (route === 'vs-bot' ? botColor === 'w' : orientation === 'black')
                   ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
@@ -1153,23 +1395,54 @@ export default function App() {
               className="lg:col-span-7 flex flex-col justify-between gap-2 min-h-0"
             >
               {/* Top Opponent Bar */}
-              <div className="shrink-0 flex items-center justify-between px-3 py-1.5 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--text-muted)]" />
-                  <span className="text-sm font-semibold text-[var(--text-primary)]">
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--text-muted)] shrink-0" />
+                  <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
                     {route === 'vs-bot'
-                      ? `Bot (Level ${settings.botSkill})`
+                      ? `Bot (${botColor === 'w' ? 'White' : 'Black'} · Level ${settings.botSkill})`
                       : `Opponent (${orientation === 'white' ? 'Black' : 'White'})`}
                   </span>
+                  {route === 'vs-bot' && botSession.active && (
+                    <span className="px-2 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold truncate max-w-[180px]">
+                      {botSession.openingName ? `Session · ${botSession.openingName}` : 'Session Active'}
+                    </span>
+                  )}
                   {isBotThinking && (
                     <span className="text-xs text-[var(--accent-primary)] animate-pulse">
                       thinking...
                     </span>
                   )}
                 </div>
-                <span className="font-mono text-xs font-semibold tabular-nums px-2 py-0.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)]">
-                  {evalDisplay}
-                </span>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {route === 'vs-bot' &&
+                    (!botSession.active ? (
+                      <button
+                        type="button"
+                        onClick={handleStartBotSession}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] text-xs font-semibold hover:opacity-90 transition"
+                        title="Start a training session where AI remembers your opening & rules"
+                      >
+                        <Play className="h-3 w-3 fill-current" />
+                        <span>Start Session</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleStopBotSession}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-500/15 text-rose-400 border border-rose-500/40 text-xs font-semibold hover:bg-rose-500/25 transition"
+                        title="Stop session and reset AI memory"
+                      >
+                        <SquareIcon className="h-3 w-3 fill-current" />
+                        <span>Stop Session</span>
+                      </button>
+                    ))}
+
+                  <span className="font-mono text-xs font-semibold tabular-nums px-2 py-0.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)]">
+                    {evalDisplay}
+                  </span>
+                </div>
               </div>
 
               {/* EvalBar + Board */}
@@ -1216,7 +1489,7 @@ export default function App() {
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] shrink-0" />
                   <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
-                    You ({orientation === 'white' ? 'White' : 'Black'})
+                    You ({route === 'vs-bot' ? (botColor === 'b' ? 'White' : 'Black') : orientation === 'white' ? 'White' : 'Black'})
                   </span>
                 </div>
                 {explainArrows.length > 0 && (

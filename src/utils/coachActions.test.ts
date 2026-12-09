@@ -71,4 +71,33 @@ describe('createActionStreamParser', () => {
       },
     ]);
   });
+
+  it('parses SET_SESSION_STRATEGY and SET_BOT_COLOR actions', () => {
+    let visible = '';
+    const actions: BoardAction[] = [];
+    const parser = createActionStreamParser(
+      (t) => {
+        visible += t;
+      },
+      (a) => actions.push(a),
+    );
+
+    parser.push(
+      '[[ACTION:{"type":"SET_SESSION_STRATEGY","openingName":"London System","preferredMoves":["d4","Bf4","e3"],"directive":"Play the London System","botColor":"w"}]]' +
+        '[[ACTION:{"type":"SET_BOT_COLOR","color":"w"}]]Got it, playing the London System as White!',
+    );
+    parser.flush();
+
+    expect(visible).toBe('Got it, playing the London System as White!');
+    expect(actions).toEqual([
+      {
+        type: 'SET_SESSION_STRATEGY',
+        openingName: 'London System',
+        preferredMoves: ['d4', 'Bf4', 'e3'],
+        directive: 'Play the London System',
+        botColor: 'w',
+      },
+      { type: 'SET_BOT_COLOR', color: 'w' },
+    ]);
+  });
 });
