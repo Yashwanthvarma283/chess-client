@@ -13,6 +13,7 @@ import {
 import { analyzePosition, streamCoachChat, type CoachContextPayload } from '../services/api';
 import { AiCoachPanel } from './AiCoachPanel';
 import { EvalBar } from './EvalBar';
+import { CapturedPiecesPanel } from './CapturedPiecesPanel';
 import type { BoardTheme } from './ChessWorkspaceBoard';
 import {
   CONTROL_GREEN,
@@ -708,7 +709,7 @@ export function BoardEditorPage({
           </div>
         </div>
 
-        {/* EvalBar + Editor Board */}
+        {/* EvalBar + Editor Board + Lost Pieces */}
         <div className="flex-1 min-h-0 flex items-center justify-center gap-2">
           <div className="h-full max-h-[500px] py-0.5">
             <EvalBar
@@ -737,6 +738,9 @@ export function BoardEditorPage({
                 animationDuration={120}
               />
             </div>
+          </div>
+          <div className="h-full max-h-[500px] py-0.5">
+            <CapturedPiecesPanel pieces={pieces} orientation={orientation} />
           </div>
         </div>
 

@@ -34,6 +34,7 @@ import {
 } from './data/openings';
 import { ChessWorkspaceBoard, type BoardArrow } from './components/ChessWorkspaceBoard';
 import { EvalBar } from './components/EvalBar';
+import { CapturedPiecesPanel } from './components/CapturedPiecesPanel';
 import { AiCoachPanel } from './components/AiCoachPanel';
 import { CatalogListPage } from './components/CatalogListPage';
 import { MyRepertoire, type RepertoireStats } from './components/MyRepertoire';
@@ -1461,7 +1462,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* EvalBar + Board */}
+              {/* EvalBar + Board + Lost Pieces */}
               <div className="flex-1 min-h-0 flex items-center justify-center gap-2">
                 <div className="h-full max-h-[540px] py-0.5">
                   <EvalBar
@@ -1497,6 +1498,9 @@ export default function App() {
                       return playMoveInWorkspace({ from, to, promotion });
                     }}
                   />
+                </div>
+                <div className="h-full max-h-[540px] py-0.5">
+                  <CapturedPiecesPanel fen={currentFen} orientation={orientation} />
                 </div>
               </div>
 

@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { ChessWorkspaceBoard, type BoardTheme } from './ChessWorkspaceBoard';
+import { CapturedPiecesPanel } from './CapturedPiecesPanel';
 import { playChessSound } from '../utils/sounds';
 import type { RoomPublicState, TimeControl } from '../types/chess';
 
@@ -400,19 +401,26 @@ export function PlayWithFriends({
           )}
         </div>
 
-        <ChessWorkspaceBoard
-          fen={room.fen}
-          orientation={orientation}
-          boardTheme={boardTheme}
-          interactive={room.status === 'playing' && (assignedColor === 'w' || assignedColor === 'b')}
-          allowedTurn={assignedColor === 'w' || assignedColor === 'b' ? assignedColor : undefined}
-          lastMove={
-            lastRoomMove
-              ? { from: lastRoomMove.uci.slice(0, 2), to: lastRoomMove.uci.slice(2, 4) }
-              : null
-          }
-          onMove={handleMove}
-        />
+        <div className="w-full max-w-[600px] flex items-stretch justify-center gap-2">
+          <div className="flex-1 min-w-0">
+            <ChessWorkspaceBoard
+              fen={room.fen}
+              orientation={orientation}
+              boardTheme={boardTheme}
+              interactive={room.status === 'playing' && (assignedColor === 'w' || assignedColor === 'b')}
+              allowedTurn={assignedColor === 'w' || assignedColor === 'b' ? assignedColor : undefined}
+              lastMove={
+                lastRoomMove
+                  ? { from: lastRoomMove.uci.slice(0, 2), to: lastRoomMove.uci.slice(2, 4) }
+                  : null
+              }
+              onMove={handleMove}
+            />
+          </div>
+          <div className="py-0.5 self-stretch">
+            <CapturedPiecesPanel fen={room.fen} orientation={orientation} />
+          </div>
+        </div>
 
         {/* Bottom Player Bar */}
         <div className="w-full max-w-[600px] flex items-center justify-between rounded-lg border border-stone-800 bg-[#1e1c18] px-3.5 py-2">
