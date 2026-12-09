@@ -88,6 +88,18 @@ export interface OpeningLesson {
   tree: OpeningMoveNode[];
 }
 
+export type BoardAction =
+  | { type: 'PLAY_MOVE'; move: string }
+  | { type: 'PLAY_MOVES'; moves: string[] }
+  | { type: 'GO_BACK'; steps?: number }
+  | { type: 'GO_FORWARD'; steps?: number }
+  | { type: 'RESET_BOARD' }
+  | { type: 'FLIP_BOARD' }
+  | { type: 'SET_PIECE'; square: string; piece: string | null }
+  | { type: 'SET_TURN'; turn: 'w' | 'b' }
+  | { type: 'CLEAR_BOARD' }
+  | { type: 'LOAD_FEN'; fen: string };
+
 export interface CoachMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -95,6 +107,7 @@ export interface CoachMessage {
   model?: string;
   fen?: string;
   moveSan?: string;
+  actionsExecuted?: string[];
   timestamp: number;
 }
 

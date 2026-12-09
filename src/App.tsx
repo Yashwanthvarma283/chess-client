@@ -43,6 +43,7 @@ import { BoardEditorPage } from './components/BoardEditorPage';
 import { CLASSIFICATION_META } from './components/ClassificationBadge';
 import { playChessSound, setSoundsEnabled } from './utils/sounds';
 import type {
+  BoardAction,
   CoachMessage,
   EngineLine,
   GameReviewResult,
@@ -237,6 +238,7 @@ export default function App() {
         fen: fenToUse,
         turn: chessObj.turn(),
         moveHistorySan: historySan,
+        legalMovesSan: chessObj.moves(),
         opening: activeLesson
           ? {
               eco: activeLesson.eco,
@@ -320,6 +322,17 @@ export default function App() {
       ];
 
       try {
+        const queuedMoves: string[] = [];
+        const recordExec = (label: string) => {
+          setCoachMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, actionsExecuted: [...(m.actionsExecuted ?? []), label] }
+                : m,
+            ),
+          );
+        };
+
         await streamCoachChat({
           context: ctx,
           messages: historyForApi,
@@ -336,6 +349,57 @@ export default function App() {
                 m.id === assistantMsgId ? { ...m, content: m.content + token } : m,
               ),
             );
+          },
+          onAction: async (action: BoardAction) => {
+            if (action.type === 'PLAY_MOVE' && action.move) {
+              const latestBase = movesRef.current.slice(0, viewPlyRef.current);
+              const latestFen =
+                latestBase.length === 0 ? START_FEN : latestBase[latestBase.length - 1].fenAfter;
+              const turnNow = new Chess(latestFen).turn();
+              const userColorNow = orientation === 'white' ? 'w' : 'b';
+              const isOpponentTurn =
+                route === 'vs-bot' ? turnNow === botColor : turnNow !== userColorNow;
+              const ok = await playMoveInWorkspace(action.move, {
+                suppressAutoCoach: true,
+                skipBotReply: isOpponentTurn,
+                explicitBaseMoves: latestBase,
+              });
+              if (ok) recordExec(`Played ${action.move}`);
+            } else if (action.type === 'PLAY_MOVES' && Array.isArray(action.moves)) {
+              for (const mv of action.moves) {
+                queuedMoves.push(mv);
+              }
+              let currentBase = movesRef.current.slice(0, viewPlyRef.current);
+              for (const mv of queuedMoves) {
+                const ok = await playMoveInWorkspace(mv, {
+                  suppressAutoCoach: true,
+                  skipBotReply: true,
+                  explicitBaseMoves: currentBase,
+                });
+                if (!ok) break;
+                currentBase = movesRef.current.slice(0, viewPlyRef.current);
+                recordExec(`Played ${mv}`);
+              }
+              queuedMoves.length = 0;
+            } else if (action.type === 'GO_BACK') {
+              const steps = Math.max(1, action.steps ?? 1);
+              const nextPly = Math.max(0, viewPlyRef.current - steps);
+              viewPlyRef.current = nextPly;
+              setViewPly(nextPly);
+              recordExec(`Back ${steps}`);
+            } else if (action.type === 'GO_FORWARD') {
+              const steps = Math.max(1, action.steps ?? 1);
+              const nextPly = Math.min(movesRef.current.length, viewPlyRef.current + steps);
+              viewPlyRef.current = nextPly;
+              setViewPly(nextPly);
+              recordExec(`Forward ${steps}`);
+            } else if (action.type === 'RESET_BOARD') {
+              resetBoard();
+              recordExec('Board reset');
+            } else if (action.type === 'FLIP_BOARD') {
+              setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+              recordExec('Board flipped');
+            }
           },
           onDone: (meta) => {
             setCoachMessages((prev) =>

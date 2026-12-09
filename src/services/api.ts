@@ -1,4 +1,6 @@
+import { createActionStreamParser } from '../utils/coachActions';
 import type {
+  BoardAction,
   GameReviewResult,
   MoveEvalResult,
   PositionAnalysis,
@@ -9,6 +11,8 @@ export interface CoachContextPayload {
   fen: string;
   turn: 'w' | 'b';
   moveHistorySan: string[];
+  legalMovesSan?: string[];
+  isEditor?: boolean;
   opening?: {
     eco: string;
     name: string;
@@ -104,6 +108,7 @@ export async function streamCoachChat(params: {
   isAutoMoveFeedback?: boolean;
   signal?: AbortSignal;
   onToken: (token: string) => void;
+  onAction?: (action: BoardAction) => void;
   onMeta?: (meta: { model: string }) => void;
   onDone?: (meta: { model: string }) => void;
 }): Promise<void> {
@@ -141,6 +146,10 @@ export async function streamCoachChat(params: {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  const actionParser = createActionStreamParser(
+    (visibleText) => params.onToken(visibleText),
+    (action) => params.onAction?.(action),
+  );
 
   while (true) {
     const { done, value } = await reader.read();
@@ -161,9 +170,12 @@ export async function streamCoachChat(params: {
       const payload = JSON.parse(dataStr);
 
       if (eventName === 'meta') params.onMeta?.(payload);
-      else if (eventName === 'token') params.onToken(payload.text ?? '');
-      else if (eventName === 'done') params.onDone?.(payload);
-      else if (eventName === 'error') throw new Error(payload.error || 'Coach error');
+      else if (eventName === 'token') actionParser.push(payload.text ?? '');
+      else if (eventName === 'done') {
+        actionParser.flush();
+        params.onDone?.(payload);
+      } else if (eventName === 'error') throw new Error(payload.error || 'Coach error');
     }
   }
+  actionParser.flush();
 }

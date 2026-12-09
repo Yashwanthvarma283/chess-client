@@ -14,7 +14,7 @@ import { AiCoachPanel } from './AiCoachPanel';
 import { EvalBar } from './EvalBar';
 import type { BoardTheme } from './ChessWorkspaceBoard';
 import { playChessSound } from '../utils/sounds';
-import type { CoachMessage, EngineLine } from '../types/chess';
+import type { BoardAction, CoachMessage, EngineLine } from '../types/chess';
 
 type PieceCode =
   | 'wK'
@@ -314,18 +314,28 @@ export function BoardEditorPage({
 
   const runCoachPrompt = useCallback(
     async (userText: string) => {
-      if (!validation.valid) return;
       coachAbortRef.current?.abort();
       const controller = new AbortController();
       coachAbortRef.current = controller;
 
       const userMsgId = `u-${Date.now()}`;
       const assistantMsgId = `a-${Date.now() + 1}`;
+      let legalMovesSan: string[] = [];
+      if (validation.valid) {
+        try {
+          legalMovesSan = new Chess(currentFen).moves();
+        } catch {
+          legalMovesSan = [];
+        }
+      }
+
       const ctx: CoachContextPayload = {
         mode: 'sandbox',
+        isEditor: true,
         fen: currentFen,
         turn,
         moveHistorySan: [],
+        legalMovesSan,
         engineLines: engineLines.slice(0, 3).map((l) => ({
           multipv: l.multipv,
           evalDisplay: l.evalDisplay,
@@ -354,6 +364,19 @@ export function BoardEditorPage({
         { role: 'user' as const, content: userText },
       ];
 
+      const recordExec = (label: string) => {
+        setCoachMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, actionsExecuted: [...(m.actionsExecuted ?? []), label] }
+              : m,
+          ),
+        );
+      };
+
+      let workingPieces = { ...pieces };
+      let workingTurn = turn;
+
       try {
         await streamCoachChat({
           context: ctx,
@@ -372,6 +395,97 @@ export function BoardEditorPage({
               ),
             );
           },
+          onAction: (action: BoardAction) => {
+            if (action.type === 'SET_PIECE' && /^[a-h][1-8]$/.test(action.square)) {
+              const sq = action.square;
+              const next = { ...workingPieces };
+              if (!action.piece) {
+                delete next[sq];
+                recordExec(`Removed ${sq}`);
+              } else {
+                if (action.piece === 'wK' || action.piece === 'bK') {
+                  for (const [k, v] of Object.entries(next)) {
+                    if (v === action.piece) delete next[k];
+                  }
+                }
+                next[sq] = action.piece as PieceCode;
+                recordExec(`Placed ${action.piece} on ${sq}`);
+              }
+              workingPieces = next;
+              setPieces(next);
+              playChessSound('move');
+            } else if (action.type === 'SET_TURN' && (action.turn === 'w' || action.turn === 'b')) {
+              workingTurn = action.turn;
+              setTurn(action.turn);
+              recordExec(`Turn: ${action.turn === 'w' ? 'White' : 'Black'}`);
+            } else if (action.type === 'CLEAR_BOARD') {
+              workingPieces = {};
+              setPieces({});
+              recordExec('Cleared board');
+            } else if (action.type === 'RESET_BOARD') {
+              const startPieces = fenToPiecesMap(new Chess().fen());
+              workingPieces = startPieces;
+              workingTurn = 'w';
+              setPieces(startPieces);
+              setTurn('w');
+              setCastling({ K: true, Q: true, k: true, q: true });
+              recordExec('Board reset');
+            } else if (action.type === 'FLIP_BOARD') {
+              setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+              recordExec('Board flipped');
+            } else if (action.type === 'LOAD_FEN' && action.fen) {
+              try {
+                const c = new Chess(action.fen);
+                const nextPieces = fenToPiecesMap(c.fen());
+                workingPieces = nextPieces;
+                workingTurn = c.turn();
+                setPieces(nextPieces);
+                setTurn(c.turn());
+                recordExec('Loaded FEN');
+              } catch {
+                // ignore
+              }
+            } else if (action.type === 'PLAY_MOVE' && action.move) {
+              try {
+                const fenNow = piecesMapToFen(workingPieces, workingTurn, castling);
+                const c = new Chess(fenNow);
+                const m = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(action.move)
+                  ? c.move({
+                      from: action.move.slice(0, 2),
+                      to: action.move.slice(2, 4),
+                      promotion: action.move[4],
+                    })
+                  : c.move(action.move);
+                if (m) {
+                  workingPieces = fenToPiecesMap(c.fen());
+                  workingTurn = c.turn();
+                  setPieces(workingPieces);
+                  setTurn(workingTurn);
+                  playChessSound(m.san.includes('x') ? 'capture' : 'move');
+                  recordExec(`Played ${m.san}`);
+                }
+              } catch {
+                // ignore
+              }
+            } else if (action.type === 'PLAY_MOVES' && Array.isArray(action.moves)) {
+              try {
+                const fenNow = piecesMapToFen(workingPieces, workingTurn, castling);
+                const c = new Chess(fenNow);
+                for (const mv of action.moves) {
+                  const m = c.move(mv);
+                  if (!m) break;
+                  recordExec(`Played ${m.san}`);
+                }
+                workingPieces = fenToPiecesMap(c.fen());
+                workingTurn = c.turn();
+                setPieces(workingPieces);
+                setTurn(workingTurn);
+                playChessSound('move');
+              } catch {
+                // ignore
+              }
+            }
+          },
         });
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
@@ -388,7 +502,7 @@ export function BoardEditorPage({
         }
       }
     },
-    [coachMessages, currentFen, engineLines, turn, validation.valid],
+    [castling, coachMessages, currentFen, engineLines, pieces, turn, validation.valid],
   );
 
   const arrows = useMemo(() => {

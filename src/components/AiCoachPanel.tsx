@@ -336,6 +336,18 @@ export function AiCoachPanel({
                   isStreaming={isStreaming}
                   onPlaySuggestedMove={onPlaySuggestedMove}
                 />
+                {msg.actionsExecuted && msg.actionsExecuted.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {msg.actionsExecuted.map((label, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded-sm bg-[var(--bg-container)] border border-[var(--accent-primary)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-primary)]"
+                      >
+                        ✓ {label}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             ),
           )
