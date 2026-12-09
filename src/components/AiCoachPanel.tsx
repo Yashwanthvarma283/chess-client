@@ -50,7 +50,11 @@ const SECTION_STYLE: Record<string, { label: string; badgeClass: string }> = {
 };
 
 function cleanMarkdown(text: string): string {
-  return text.replace(/\*\*/g, '').replace(/`/g, '').trim();
+  return text
+    .replace(/\*\*/g, '')
+    .replace(/`/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .trim();
 }
 
 function StructuredCoachBody({

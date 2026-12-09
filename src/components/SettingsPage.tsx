@@ -76,12 +76,12 @@ export function SettingsPage({ settings, onChange }: SettingsPageProps) {
           </button>
         </div>
 
-        {/* Best Move Arrows */}
+        {/* Show AI Suggesting Arrows */}
         <div className="flex items-center justify-between gap-4 p-4">
           <div>
-            <div className="text-sm font-semibold text-[var(--text-primary)]">Best Move Arrows</div>
+            <div className="text-sm font-semibold text-[var(--text-primary)]">Suggesting Arrows</div>
             <div className="text-xs text-[var(--text-secondary)]">
-              Display arrows on the board showing recommended moves.
+              Show or hide suggested move arrows on the chessboard.
             </div>
           </div>
           <button

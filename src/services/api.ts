@@ -101,6 +101,7 @@ export async function reviewGame(moves: string[], depth = 12): Promise<GameRevie
 export async function streamCoachChat(params: {
   context: CoachContextPayload;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  isAutoMoveFeedback?: boolean;
   signal?: AbortSignal;
   onToken: (token: string) => void;
   onMeta?: (meta: { model: string }) => void;
@@ -109,6 +110,7 @@ export async function streamCoachChat(params: {
   const payload = JSON.stringify({
     context: params.context,
     messages: params.messages,
+    isAutoMoveFeedback: Boolean(params.isAutoMoveFeedback),
   });
 
   // Prefer same-origin Vercel Edge Function (/api/coach/chat) for fastest latency;

@@ -308,7 +308,10 @@ export default function App() {
       setIsCoachStreaming(true);
 
       const historyForApi = [
-        ...coachMessages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+        ...coachMessages
+          .slice(-8)
+          .filter((m) => !m.content.startsWith('Coach unavailable:'))
+          .map((m) => ({ role: m.role, content: m.content })),
         { role: 'user' as const, content: userText },
       ];
 
@@ -316,6 +319,7 @@ export default function App() {
         await streamCoachChat({
           context: ctx,
           messages: historyForApi,
+          isAutoMoveFeedback: Boolean(opts?.silentUserBubble),
           signal: controller.signal,
           onMeta: (meta) => {
             setCoachMessages((prev) =>

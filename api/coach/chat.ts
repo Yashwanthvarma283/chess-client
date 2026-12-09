@@ -48,7 +48,7 @@ function getModelList(): string[] {
   return Array.from(new Set([primary, ...fallbacks]));
 }
 
-function buildSystemInstruction(ctx: CoachPositionContext): string {
+function buildSystemInstruction(ctx: CoachPositionContext, isAutoMoveFeedback: boolean): string {
   const sideToMove = ctx.turn === 'w' ? 'White' : 'Black';
   const historyStr = ctx.moveHistorySan.length > 0 ? ctx.moveHistorySan.join(' ') : '(Starting position)';
 
@@ -66,25 +66,36 @@ function buildSystemInstruction(ctx: CoachPositionContext): string {
     : 'Custom / Free Play';
 
   const lastMoveStr = ctx.lastMove
-    ? `${ctx.lastMove.san} (${ctx.lastMove.classification ?? 'played'}, ${ctx.lastMove.evalBefore ?? '?'} -> ${ctx.lastMove.evalAfter ?? '?'}, Stockfish best: ${ctx.lastMove.bestMoveSan ?? 'N/A'})`
+    ? `${ctx.lastMove.san} (${ctx.lastMove.classification ?? 'played'}, ${ctx.lastMove.evalBefore ?? '?'} -> ${ctx.lastMove.evalAfter ?? '?'}, Best move: ${ctx.lastMove.bestMoveSan ?? 'N/A'})`
     : 'None (initial position)';
 
-  return `You are GambitAI Coach. Give ultra-concise, accurate chess coaching grounded strictly in the Stockfish data below.
-NEVER use markdown bold (**), headers (#), or conversational filler ("Welcome!", "Great question!").
-ALWAYS format your entire reply using ONLY these exact 4 single-line labels (1 concise sentence each):
-VERDICT: <1-sentence assessment of the move or position, citing exact eval if relevant>
-IDEA: <1-sentence core strategic or tactical reason why it works or fails>
-WATCH: <1-sentence key opponent threat, trap, or weakness to guard against>
-NEXT: <exact best SAN move to play next + short reason, e.g. "Nf3 — attacks e5 and prepares castling">
-
-=== BOARD CONTEXT ===
+  const contextBlock = `=== BOARD CONTEXT ===
 Mode: ${ctx.mode} | Side to Move: ${sideToMove}
 FEN: ${ctx.fen}
 Moves: ${historyStr}
 Opening: ${openingStr}
 Last Move: ${lastMoveStr}
-Stockfish Top Lines:
+Top Engine Lines:
 ${linesStr}`;
+
+  if (isAutoMoveFeedback) {
+    return `You are a concise Chess Coach. Give ultra-concise, accurate feedback grounded strictly in the board and engine lines below.
+NEVER use markdown bold (**), headers (#), or conversational filler.
+ALWAYS format your reply using ONLY these exact 4 single-line labels (1 concise sentence each):
+VERDICT: <1-sentence assessment of the move or position>
+IDEA: <1-sentence strategic or tactical reason why it works or fails>
+WATCH: <1-sentence key opponent threat, trap, or weakness>
+NEXT: <exact best SAN move to play next + short reason, e.g. "Nf3 — attacks e5 and prepares castling">
+
+${contextBlock}`;
+  }
+
+  return `You are a knowledgeable, helpful Chess Coach and assistant.
+Answer ANY question the user asks directly, clearly, and completely — whether it is about the current board position, openings, gambits, traps, chess rules, strategy, endgames, or any other topic they ask about.
+When the question relates to the current board, ground your move advice in the board context and Top Engine Lines below.
+Write in plain, clean text (avoid markdown ** or ### headings; use short paragraphs or simple bullet points with "-" when listing points).
+
+${contextBlock}`;
 }
 
 export default async function handler(req: Request): Promise<Response> {
@@ -103,7 +114,11 @@ export default async function handler(req: Request): Promise<Response> {
     });
   }
 
-  let body: { context?: CoachPositionContext; messages?: CoachMessage[] };
+  let body: {
+    context?: CoachPositionContext;
+    messages?: CoachMessage[];
+    isAutoMoveFeedback?: boolean;
+  };
   try {
     body = await req.json();
   } catch {
@@ -120,9 +135,10 @@ export default async function handler(req: Request): Promise<Response> {
     });
   }
 
+  const isAutoMove = Boolean(body.isAutoMoveFeedback);
   const models = getModelList();
-  const systemInstruction = buildSystemInstruction(body.context);
-  const contents = body.messages.slice(-6).map((m) => ({
+  const systemInstruction = buildSystemInstruction(body.context, isAutoMove);
+  const contents = body.messages.slice(-8).map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }));
@@ -152,8 +168,8 @@ export default async function handler(req: Request): Promise<Response> {
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents,
               generationConfig: {
-                temperature: 0.2,
-                maxOutputTokens: 180,
+                temperature: isAutoMove ? 0.2 : 0.45,
+                maxOutputTokens: isAutoMove ? 200 : 700,
               },
             }),
           });
