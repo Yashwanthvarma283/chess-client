@@ -5,63 +5,108 @@ export function setSoundsEnabled(enabled: boolean) {
   soundsEnabled = enabled;
 }
 
-function getCtx(): AudioContext | null {
+function getOrCreateCtx(): AudioContext | null {
   if (typeof window === 'undefined' || !soundsEnabled) return null;
   if (!audioCtx) {
     const AudioContextClass =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (AudioContextClass) {
       audioCtx = new AudioContextClass();
     }
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
   return audioCtx;
 }
 
-function playTone(freq: number, duration: number, type: OscillatorType = 'triangle', gain = 0.08) {
-  if (!soundsEnabled) return;
-  const ctx = getCtx();
-  if (!ctx) return;
+function unlockAudio() {
+  const ctx = getOrCreateCtx();
+  if (ctx && ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+}
 
+if (typeof window !== 'undefined') {
+  const events = ['pointerdown', 'mousedown', 'touchstart', 'keydown'] as const;
+  for (const ev of events) {
+    window.addEventListener(ev, unlockAudio, { passive: true, capture: true });
+  }
+}
+
+async function ensureReadyCtx(): Promise<AudioContext | null> {
+  const ctx = getOrCreateCtx();
+  if (!ctx || !soundsEnabled) return null;
+  if (ctx.state === 'suspended') {
+    try {
+      await ctx.resume();
+    } catch {
+      return null;
+    }
+  }
+  return ctx;
+}
+
+function triggerWoodTap(ctx: AudioContext, freq: number, endFreq: number, duration: number, gain: number, delaySec = 0) {
+  const start = ctx.currentTime + delaySec;
+
+  // Warm wooden body thud
   const osc = ctx.createOscillator();
   const vol = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, ctx.currentTime);
-  vol.gain.setValueAtTime(gain, ctx.currentTime);
-  vol.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(freq, start);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), start + duration);
+
+  vol.gain.setValueAtTime(0.001, start);
+  vol.gain.linearRampToValueAtTime(gain, start + 0.006);
+  vol.gain.exponentialRampToValueAtTime(0.001, start + duration);
 
   osc.connect(vol);
   vol.connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + duration);
+  osc.start(start);
+  osc.stop(start + duration + 0.01);
+
+  // Subtle percussive click transient
+  const clickOsc = ctx.createOscillator();
+  const clickGain = ctx.createGain();
+  clickOsc.type = 'sine';
+  clickOsc.frequency.setValueAtTime(freq * 2.4, start);
+  clickOsc.frequency.exponentialRampToValueAtTime(freq * 0.9, start + 0.022);
+  clickGain.gain.setValueAtTime(gain * 0.45, start);
+  clickGain.gain.exponentialRampToValueAtTime(0.001, start + 0.025);
+  clickOsc.connect(clickGain);
+  clickGain.connect(ctx.destination);
+  clickOsc.start(start);
+  clickOsc.stop(start + 0.03);
 }
 
-export function playChessSound(kind: 'move' | 'capture' | 'check' | 'castle' | 'blunder' | 'gameover') {
+export async function playChessSound(
+  kind: 'move' | 'capture' | 'check' | 'castle' | 'blunder' | 'gameover',
+) {
   if (!soundsEnabled) return;
+  const ctx = await ensureReadyCtx();
+  if (!ctx) return;
+
   switch (kind) {
     case 'move':
-      playTone(210, 0.06, 'triangle', 0.09);
+      triggerWoodTap(ctx, 260, 125, 0.075, 0.34);
       break;
     case 'capture':
-      playTone(150, 0.08, 'sawtooth', 0.08);
-      setTimeout(() => playTone(110, 0.05, 'triangle', 0.06), 20);
+      triggerWoodTap(ctx, 210, 85, 0.095, 0.4);
+      triggerWoodTap(ctx, 340, 140, 0.055, 0.25, 0.02);
       break;
     case 'castle':
-      playTone(230, 0.05, 'triangle', 0.07);
-      setTimeout(() => playTone(280, 0.06, 'triangle', 0.07), 65);
+      triggerWoodTap(ctx, 250, 120, 0.07, 0.3);
+      triggerWoodTap(ctx, 310, 145, 0.075, 0.32, 0.08);
       break;
     case 'check':
-      playTone(440, 0.11, 'sine', 0.09);
+      triggerWoodTap(ctx, 520, 320, 0.14, 0.32);
       break;
     case 'blunder':
-      playTone(180, 0.14, 'sawtooth', 0.07);
-      setTimeout(() => playTone(135, 0.18, 'sawtooth', 0.07), 90);
+      triggerWoodTap(ctx, 200, 140, 0.12, 0.28);
+      triggerWoodTap(ctx, 150, 95, 0.16, 0.28, 0.1);
       break;
     case 'gameover':
-      playTone(330, 0.12, 'triangle', 0.08);
-      setTimeout(() => playTone(440, 0.16, 'triangle', 0.08), 110);
+      triggerWoodTap(ctx, 330, 330, 0.11, 0.26);
+      triggerWoodTap(ctx, 440, 440, 0.18, 0.28, 0.11);
       break;
   }
 }

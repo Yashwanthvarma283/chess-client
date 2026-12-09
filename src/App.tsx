@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   GraduationCap,
+  Grid3x3,
   Menu,
   Play,
   RotateCcw,
@@ -38,6 +39,7 @@ import { MyRepertoire, type RepertoireStats } from './components/MyRepertoire';
 import { PlayWithFriends } from './components/PlayWithFriends';
 import { GameReviewPanel } from './components/GameReviewPanel';
 import { SettingsPage, type AppSettings } from './components/SettingsPage';
+import { BoardEditorPage } from './components/BoardEditorPage';
 import { CLASSIFICATION_META } from './components/ClassificationBadge';
 import { playChessSound, setSoundsEnabled } from './utils/sounds';
 import type {
@@ -54,6 +56,7 @@ type PageRoute =
   | 'study-board'
   | 'repertoire'
   | 'vs-bot'
+  | 'board-editor'
   | 'friends'
   | 'settings';
 
@@ -171,6 +174,7 @@ export default function App() {
   }, [activeLesson, visibleMoves]);
 
   const isBoardRoute = route === 'study-board' || route === 'vs-bot';
+  const isSingleScreenRoute = isBoardRoute || route === 'board-editor';
 
   // Ensure page stays at top when switching routes
   useEffect(() => {
@@ -480,7 +484,7 @@ export default function App() {
           }, 260);
         } else {
           setIsBotThinking(true);
-          getEngineMove(fenAfter, { skillLevel: settings.botSkill, movetimeMs: 280 })
+          getEngineMove(fenAfter, { skillLevel: settings.botSkill })
             .then((botReply) =>
               playMoveInWorkspace(botReply.moveUci, {
                 skipBotReply: true,
@@ -500,7 +504,7 @@ export default function App() {
         probe.turn() === botColor
       ) {
         setIsBotThinking(true);
-        getEngineMove(fenAfter, { skillLevel: settings.botSkill, movetimeMs: 320 })
+        getEngineMove(fenAfter, { skillLevel: settings.botSkill })
           .then((botReply) =>
             playMoveInWorkspace(botReply.moveUci, {
               skipBotReply: true,
@@ -621,7 +625,7 @@ export default function App() {
     setGameReview(null);
     if (route === 'vs-bot' && botColor === 'w') {
       setIsBotThinking(true);
-      getEngineMove(START_FEN, { skillLevel: settings.botSkill, movetimeMs: 320 })
+      getEngineMove(START_FEN, { skillLevel: settings.botSkill })
         .then((res) =>
           playMoveInWorkspace(res.moveUci, {
             skipBotReply: true,
@@ -738,6 +742,7 @@ export default function App() {
     { route: 'gambits-list', label: 'Gambits Lab', icon: Zap },
     { route: 'repertoire', label: 'My Repertoire', icon: Bookmark },
     { route: 'vs-bot', label: 'Play vs Bot', icon: Swords },
+    { route: 'board-editor', label: 'Board Editor', icon: Grid3x3 },
     { route: 'friends', label: 'Play with Friends', icon: Users },
     { route: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
@@ -761,7 +766,7 @@ export default function App() {
   return (
     <div
       className={`min-h-screen flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] ${
-        isBoardRoute ? 'lg:h-screen lg:overflow-hidden' : ''
+        isSingleScreenRoute ? 'lg:h-screen lg:overflow-hidden' : ''
       }`}
     >
       {/* Compact Top Bar with 3-Lines Menu Slider Trigger */}
@@ -801,7 +806,9 @@ export default function App() {
                         ? 'Settings'
                         : route === 'vs-bot'
                           ? 'Play vs Bot'
-                          : currentTitle}
+                          : route === 'board-editor'
+                            ? 'Board Editor'
+                            : currentTitle}
             </span>
             {route === 'study-board' && currentEco && (
               <span
@@ -851,7 +858,7 @@ export default function App() {
                   setMoves([]);
                   setViewPly(0);
                   setIsBotThinking(true);
-                  getEngineMove(START_FEN, { skillLevel: settings.botSkill, movetimeMs: 320 })
+                  getEngineMove(START_FEN, { skillLevel: settings.botSkill })
                     .then((res) =>
                       playMoveInWorkspace(res.moveUci, {
                         skipBotReply: true,
@@ -940,7 +947,7 @@ export default function App() {
       {/* Main Content */}
       <main
         className={`flex-1 min-h-0 ${
-          isBoardRoute ? 'p-3 lg:overflow-hidden' : 'p-4 md:p-6'
+          isSingleScreenRoute ? 'p-3 lg:overflow-hidden' : 'p-4 md:p-6'
         }`}
       >
         {route === 'openings-list' && (
@@ -960,6 +967,13 @@ export default function App() {
 
         {route === 'settings' && (
           <SettingsPage settings={settings} onChange={updateSettings} />
+        )}
+
+        {route === 'board-editor' && (
+          <BoardEditorPage
+            boardTheme={settings.boardTheme}
+            showSuggestingArrows={settings.showBestArrow}
+          />
         )}
 
         {route === 'friends' && (
