@@ -172,6 +172,25 @@ export interface RoomPublicState {
   chat: RoomChatMessage[];
 }
 
+export type GamePhaseGrade =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'good'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'blunder';
+
+export interface PhasePerformance {
+  present: boolean;
+  startPly?: number;
+  endPly?: number;
+  whiteAccuracy?: number;
+  blackAccuracy?: number;
+  whiteGrade?: GamePhaseGrade;
+  blackGrade?: GamePhaseGrade;
+}
+
 export interface GameReviewResult {
   moves: Array<
     MoveEvalResult & {
@@ -180,10 +199,20 @@ export interface GameReviewResult {
       color: 'w' | 'b';
       fenBefore: string;
       fenAfter: string;
+      phase?: 'opening' | 'middlegame' | 'endgame';
     }
   >;
   whiteAccuracy: number;
   blackAccuracy: number;
+  projectedRating?: {
+    white: number;
+    black: number;
+  };
+  phases?: {
+    opening: PhasePerformance;
+    middlegame: PhasePerformance;
+    endgame: PhasePerformance;
+  };
   summary: {
     white: Record<string, number>;
     black: Record<string, number>;

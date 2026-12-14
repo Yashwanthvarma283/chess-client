@@ -1,18 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
-  ExternalLink,
-  Link2,
-  Loader2,
   LogIn,
   LogOut,
-  Trophy,
-  Unlink,
   User as UserIcon,
 } from 'lucide-react';
 import type { BoardTheme } from './ChessWorkspaceBoard';
 import { useAuth } from '../context/AuthContext';
-import { connectChessCom, disconnectChessCom } from '../services/api';
 
 export interface AppSettings {
   robotAutoMove: boolean;
@@ -61,51 +55,10 @@ export function getBotStrengthTier(skill: number): BotStrengthTier {
 interface SettingsPageProps {
   settings: AppSettings;
   onChange: (next: Partial<AppSettings>) => void;
-  onOpenChessComGames?: () => void;
 }
 
-export function SettingsPage({ settings, onChange, onOpenChessComGames }: SettingsPageProps) {
-  const { user, setUser, openAuthModal, logout } = useAuth();
-  const [chessComUsername, setChessComUsername] = useState(user?.chesscom?.username ?? '');
-  const [chessComBusy, setChessComBusy] = useState(false);
-  const [chessComError, setChessComError] = useState<string | null>(null);
-  const [chessComSuccess, setChessComSuccess] = useState<string | null>(null);
-
-  useEffect(() => {
-    setChessComUsername(user?.chesscom?.username ?? '');
-  }, [user?.chesscom?.username]);
-
-  const handleConnectChessCom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chessComUsername.trim()) return;
-    setChessComError(null);
-    setChessComSuccess(null);
-    setChessComBusy(true);
-    try {
-      const res = await connectChessCom(chessComUsername.trim());
-      setUser(res.user);
-      setChessComSuccess(`Connected @${res.profile.username}!`);
-    } catch (err) {
-      setChessComError(err instanceof Error ? err.message : 'Failed to connect Chess.com');
-    } finally {
-      setChessComBusy(false);
-    }
-  };
-
-  const handleDisconnectChessCom = async () => {
-    setChessComError(null);
-    setChessComSuccess(null);
-    setChessComBusy(true);
-    try {
-      const res = await disconnectChessCom();
-      setUser(res.user);
-      setChessComUsername('');
-    } catch (err) {
-      setChessComError(err instanceof Error ? err.message : 'Failed to disconnect Chess.com');
-    } finally {
-      setChessComBusy(false);
-    }
-  };
+export function SettingsPage({ settings, onChange }: SettingsPageProps) {
+  const { user, openAuthModal, logout } = useAuth();
   const [draft, setDraft] = useState<AppSettings>(() => ({
     ...settings,
     botSkill: normalizeBotSkill(settings.botSkill),
@@ -150,224 +103,78 @@ export function SettingsPage({ settings, onChange, onOpenChessComGames }: Settin
       <div>
         <h1 className="font-headline text-2xl font-bold text-[var(--text-primary)]">Settings</h1>
         <p className="text-sm text-[var(--text-secondary)] mt-0.5">
-          Manage your account, Chess.com connection, board theme, and AI coach preferences.
+          Manage your account, board theme, bot strength, and AI coach preferences.
         </p>
       </div>
 
-      {/* Account & Chess.com Integration Card */}
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] divide-y divide-[var(--border-subtle)]">
-        {/* Account Row */}
-        <div className="p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            {user?.avatarUrl ? (
-              <img
-                src={user.avatarUrl}
-                alt={user.name}
-                className="h-10 w-10 rounded-full border border-[var(--border-subtle)] object-cover shrink-0"
-              />
-            ) : (
-              <div className="h-10 w-10 rounded-full bg-[var(--bg-container-highest)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-primary)] shrink-0">
-                <UserIcon className="h-5 w-5" />
-              </div>
-            )}
-            <div className="min-w-0">
-              {user ? (
-                <>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
-                      {user.name}
-                    </span>
-                    <span className="rounded bg-[var(--bg-container-highest)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-mono uppercase text-[var(--accent-primary)]">
-                      {user.authProvider === 'both' ? 'Google + Email' : user.authProvider}
-                    </span>
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)] truncate">{user.email}</div>
-                </>
-              ) : (
-                <>
-                  <div className="text-sm font-semibold text-[var(--text-primary)]">
-                    Sign in to sync &amp; import games
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    Sign in with Google or email to connect your Chess.com account and save analyses.
-                  </div>
-                </>
-              )}
+      {/* Account Card */}
+      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          {user?.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt={user.name}
+              className="h-10 w-10 rounded-full border border-[var(--border-subtle)] object-cover shrink-0"
+            />
+          ) : (
+            <div className="h-10 w-10 rounded-full bg-[var(--bg-container-highest)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-primary)] shrink-0">
+              <UserIcon className="h-5 w-5" />
             </div>
+          )}
+          <div className="min-w-0">
+            {user ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                    {user.name}
+                  </span>
+                  <span className="rounded bg-[var(--bg-container-highest)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-mono uppercase text-[var(--accent-primary)]">
+                    {user.authProvider === 'both' ? 'Google + Email' : user.authProvider}
+                  </span>
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] truncate">{user.email}</div>
+              </>
+            ) : (
+              <>
+                <div className="text-sm font-semibold text-[var(--text-primary)]">
+                  Sign in to sync your profile
+                </div>
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Sign in with Google or email to save settings and access your Chess.com account page.
+                </div>
+              </>
+            )}
           </div>
+        </div>
 
-          {user ? (
+        {user ? (
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-rose-500/60 hover:text-rose-400 transition"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign Out</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void logout()}
-              className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-rose-500/60 hover:text-rose-400 transition"
+              onClick={() => openAuthModal('login')}
+              className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+              <LogIn className="h-3.5 w-3.5" />
+              <span>Sign In</span>
             </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>Sign In</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openAuthModal('signup')}
-                className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] px-3 py-1.5 text-xs font-semibold hover:opacity-90 transition"
-              >
-                <span>Sign Up</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Chess.com Account Connection */}
-        <div className="p-4 space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <Trophy className="h-4 w-4 text-[var(--accent-primary)]" />
-                <span className="text-sm font-semibold text-[var(--text-primary)]">
-                  Chess.com Account
-                </span>
-              </div>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Connect your public Chess.com username to import your games and run Stockfish + AI Coach reviews.
-              </p>
-            </div>
-            {user?.chesscom && (
-              <a
-                href={user.chesscom.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline"
-              >
-                <span>@{user.chesscom.username}</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
+            <button
+              type="button"
+              onClick={() => openAuthModal('signup')}
+              className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] px-3 py-1.5 text-xs font-semibold hover:opacity-90 transition"
+            >
+              <span>Sign Up</span>
+            </button>
           </div>
-
-          {!user ? (
-            <div className="rounded bg-[var(--bg-container-low)] border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-3">
-              <span className="text-xs text-[var(--text-secondary)]">
-                Sign in first to link your Chess.com profile.
-              </span>
-              <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                className="shrink-0 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] px-3 py-1 text-xs font-semibold hover:opacity-90"
-              >
-                Sign In / Google
-              </button>
-            </div>
-          ) : (
-            <>
-              {user.chesscom && (
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container-low)] p-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {user.chesscom.avatarUrl ? (
-                      <img
-                        src={user.chesscom.avatarUrl}
-                        alt={user.chesscom.username}
-                        className="h-10 w-10 rounded border border-[var(--border-subtle)] object-cover"
-                      />
-                    ) : (
-                      <div className="h-10 w-10 rounded bg-[var(--bg-container-highest)] flex items-center justify-center font-bold text-[var(--accent-primary)]">
-                        ♟
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        {user.chesscom.title && (
-                          <span className="rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[10px] font-bold text-amber-400">
-                            {user.chesscom.title}
-                          </span>
-                        )}
-                        <span className="text-sm font-bold text-[var(--text-primary)] truncate">
-                          {user.chesscom.displayName || user.chesscom.username}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-2 mt-1 font-mono text-[11px] text-[var(--text-secondary)]">
-                        {user.chesscom.ratings.rapid && (
-                          <span>Rapid: <strong className="text-[var(--text-primary)]">{user.chesscom.ratings.rapid}</strong></span>
-                        )}
-                        {user.chesscom.ratings.blitz && (
-                          <span>Blitz: <strong className="text-[var(--text-primary)]">{user.chesscom.ratings.blitz}</strong></span>
-                        )}
-                        {user.chesscom.ratings.bullet && (
-                          <span>Bullet: <strong className="text-[var(--text-primary)]">{user.chesscom.ratings.bullet}</strong></span>
-                        )}
-                        {user.chesscom.ratings.daily && (
-                          <span>Daily: <strong className="text-[var(--text-primary)]">{user.chesscom.ratings.daily}</strong></span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {onOpenChessComGames && (
-                      <button
-                        type="button"
-                        onClick={onOpenChessComGames}
-                        className="rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] px-3 py-1.5 text-xs font-semibold hover:opacity-90 transition"
-                      >
-                        Import &amp; Analyze Games
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={chessComBusy}
-                      onClick={handleDisconnectChessCom}
-                      className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-container-high)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-rose-400 hover:border-rose-500/50 disabled:opacity-50 transition"
-                    >
-                      <Unlink className="h-3.5 w-3.5" />
-                      <span>Disconnect</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handleConnectChessCom} className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={chessComUsername}
-                  onChange={(e) => {
-                    setChessComUsername(e.target.value);
-                    setChessComError(null);
-                    setChessComSuccess(null);
-                  }}
-                  placeholder="Enter Chess.com username (e.g. hikaru)"
-                  className="flex-1 min-w-[200px] rounded border border-[var(--border-subtle)] bg-[var(--bg-container-highest)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={chessComBusy || !chessComUsername.trim()}
-                  className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] px-3.5 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-40 transition"
-                >
-                  {chessComBusy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Link2 className="h-3.5 w-3.5" />
-                  )}
-                  <span>{user.chesscom ? 'Update Username' : 'Connect Chess.com'}</span>
-                </button>
-              </form>
-
-              {chessComError && (
-                <p className="text-xs text-rose-400">{chessComError}</p>
-              )}
-              {chessComSuccess && (
-                <p className="text-xs text-emerald-400">{chessComSuccess}</p>
-              )}
-            </>
-          )}
-        </div>
+        )}
       </div>
 
       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container)] divide-y divide-[var(--border-subtle)]">

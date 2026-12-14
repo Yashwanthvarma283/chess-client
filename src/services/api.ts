@@ -54,6 +54,15 @@ export interface CoachContextPayload {
     openingName?: string;
     whiteAccuracy: number;
     blackAccuracy: number;
+    projectedRating?: {
+      white: number;
+      black: number;
+    };
+    phases?: {
+      opening?: { present: boolean; whiteAccuracy?: number; blackAccuracy?: number; whiteGrade?: string; blackGrade?: string };
+      middlegame?: { present: boolean; whiteAccuracy?: number; blackAccuracy?: number; whiteGrade?: string; blackGrade?: string };
+      endgame?: { present: boolean; whiteAccuracy?: number; blackAccuracy?: number; whiteGrade?: string; blackGrade?: string };
+    };
     summary: {
       white: Record<string, number>;
       black: Record<string, number>;
@@ -362,11 +371,19 @@ export async function getEngineMove(
   return data;
 }
 
-export async function reviewGame(moves: string[], depth = 12): Promise<GameReviewResult> {
+export async function reviewGame(
+  moves: string[],
+  depth = 13,
+  opts?: {
+    whiteRating?: number;
+    blackRating?: number;
+    result?: '1-0' | '0-1' | '1/2-1/2';
+  },
+): Promise<GameReviewResult> {
   const res = await fetch(`${API_BASE}/api/engine/review-game`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ moves, depth }),
+    body: JSON.stringify({ moves, depth, ...opts }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Game review failed');

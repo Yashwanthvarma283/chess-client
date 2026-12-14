@@ -307,6 +307,7 @@ export default function App() {
   const [gameReview, setGameReview] = useState<GameReviewResult | null>(null);
   const [isReviewing, setIsReviewing] = useState(false);
   const [reviewPlayersLabel, setReviewPlayersLabel] = useState<string | undefined>(undefined);
+  const [reviewPanelTab, setReviewPanelTab] = useState<'report' | 'coach'>('report');
   const [reviewGameMeta, setReviewGameMeta] = useState<{
     whitePlayer?: string;
     blackPlayer?: string;
@@ -348,6 +349,13 @@ export default function App() {
 
   useEffect(() => {
     if (!isBoardRoute) return;
+    if (lastVisibleMove?.evaluation) {
+      setWinPercentWhite(lastVisibleMove.evaluation.winPercentAfter);
+      setEvalDisplay(lastVisibleMove.evaluation.evalAfter);
+    } else if (viewPly === 0) {
+      setWinPercentWhite(52);
+      setEvalDisplay('+0.2');
+    }
     let cancelled = false;
     setIsEngineBusy(true);
     analyzePosition(currentFen, { depth: 11, multiPV: 3 })
@@ -481,6 +489,8 @@ export default function App() {
               openingName: activeReviewMeta?.openingName,
               whiteAccuracy: activeReview.whiteAccuracy,
               blackAccuracy: activeReview.blackAccuracy,
+              projectedRating: activeReview.projectedRating,
+              phases: activeReview.phases,
               summary: activeReview.summary,
               keyMoments: activeReview.moves
                 .filter((m) => ['brilliant', 'great', 'inaccuracy', 'mistake', 'blunder'].includes(m.classification))
@@ -1242,6 +1252,9 @@ export default function App() {
     opts?: {
       chesscomGameId?: string;
       userColor?: 'w' | 'b';
+      whiteRating?: number;
+      blackRating?: number;
+      result?: '1-0' | '0-1' | '1/2-1/2';
       meta?: {
         whitePlayer?: string;
         blackPlayer?: string;
@@ -1255,12 +1268,17 @@ export default function App() {
     if (targetMoves.length === 0) return;
 
     setIsReviewing(true);
+    setReviewPanelTab('report');
     setReviewPlayersLabel(label);
     if (opts?.meta !== undefined) {
       setReviewGameMeta(opts.meta);
     }
     try {
-      const result = await reviewGame(targetMoves, 12);
+      const result = await reviewGame(targetMoves, 13, {
+        whiteRating: opts?.whiteRating,
+        blackRating: opts?.blackRating,
+        result: opts?.result,
+      });
       setGameReview(result);
       const reconstructed: PlayedMoveNode[] = result.moves.map((m) => ({
         id: `rev-${m.ply}`,
@@ -1370,10 +1388,20 @@ export default function App() {
     const blackLabel = `${game.black.username} (${game.black.rating || '?'})`;
     const resultLabel =
       game.userResult === 'win' ? 'Win' : game.userResult === 'loss' ? 'Loss' : 'Draw';
+    const pgnResult: '1-0' | '0-1' | '1/2-1/2' =
+      game.userResult === 'draw'
+        ? '1/2-1/2'
+        : (game.userResult === 'win' && game.userColor === 'w') ||
+            (game.userResult === 'loss' && game.userColor === 'b')
+          ? '1-0'
+          : '0-1';
 
     void handleRunGameReview(game.movesSan, `${whiteLabel} vs ${blackLabel}`, {
       chesscomGameId: game.id,
       userColor: game.userColor,
+      whiteRating: game.white.rating || undefined,
+      blackRating: game.black.rating || undefined,
+      result: pgnResult,
       meta: {
         whitePlayer: whiteLabel,
         blackPlayer: blackLabel,
@@ -1426,7 +1454,7 @@ export default function App() {
     { route: 'openings-list', label: 'Openings Coach', icon: GraduationCap },
     { route: 'gambits-list', label: 'Gambits Lab', icon: Zap },
     { route: 'repertoire', label: 'My Repertoire', icon: Bookmark },
-    { route: 'chesscom-games', label: 'Chess.com Games', icon: Trophy },
+    { route: 'chesscom-games', label: 'Chess.com Account', icon: Trophy },
     { route: 'vs-bot', label: 'Play vs Bot', icon: Swords },
     { route: 'board-editor', label: 'Board Editor', icon: Grid3x3 },
     { route: 'friends', label: 'Play with Friends', icon: Users },
@@ -1490,7 +1518,7 @@ export default function App() {
                   : route === 'repertoire'
                     ? 'My Repertoire'
                     : route === 'chesscom-games'
-                      ? 'Chess.com Games'
+                      ? 'Chess.com Account'
                       : route === 'friends'
                       ? 'Play with Friends'
                       : route === 'settings'
@@ -1717,18 +1745,11 @@ export default function App() {
         )}
 
         {route === 'chesscom-games' && (
-          <ChessComGamesPage
-            onAnalyzeGame={handleAnalyzeChessComGame}
-            onOpenSettings={() => handleNavClick('settings')}
-          />
+          <ChessComGamesPage onAnalyzeGame={handleAnalyzeChessComGame} />
         )}
 
         {route === 'settings' && (
-          <SettingsPage
-            settings={settings}
-            onChange={updateSettings}
-            onOpenChessComGames={() => handleNavClick('chesscom-games')}
-          />
+          <SettingsPage settings={settings} onChange={updateSettings} />
         )}
 
         {route === 'board-editor' && (
@@ -1763,7 +1784,11 @@ export default function App() {
                           const tier = getBotStrengthTier(settings.botSkill);
                           return `Bot (${botColor === 'w' ? 'White' : 'Black'} · ${tier.elo} · ~${tier.accuracy}% Acc)`;
                         })()
-                      : `Opponent (${orientation === 'white' ? 'Black' : 'White'})`}
+                      : showReviewPanel && reviewGameMeta
+                        ? orientation === 'white'
+                          ? reviewGameMeta.blackPlayer || 'Opponent (Black)'
+                          : reviewGameMeta.whitePlayer || 'Opponent (White)'
+                        : `Opponent (${orientation === 'white' ? 'Black' : 'White'})`}
                   </span>
                   {route === 'vs-bot' && botSession.active && (
                     <span className="px-2 py-0.5 rounded-sm bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold truncate max-w-[180px]">
@@ -1854,7 +1879,11 @@ export default function App() {
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] shrink-0" />
                   <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
-                    You ({route === 'vs-bot' ? (botColor === 'b' ? 'White' : 'Black') : orientation === 'white' ? 'White' : 'Black'})
+                    {showReviewPanel && reviewGameMeta
+                      ? orientation === 'white'
+                        ? reviewGameMeta.whitePlayer || 'You (White)'
+                        : reviewGameMeta.blackPlayer || 'You (Black)'
+                      : `You (${route === 'vs-bot' ? (botColor === 'b' ? 'White' : 'Black') : orientation === 'white' ? 'White' : 'Black'})`}
                   </span>
                 </div>
                 {explainArrows.length > 0 && (
@@ -1986,53 +2015,111 @@ export default function App() {
               </div>
             </section>
 
-            {/* RIGHT STAGE: Coach Panel (or Game Review when triggered from Friends) */}
-            <div className="lg:col-span-5 flex flex-col gap-3 min-h-[460px] lg:h-full lg:min-h-0">
+            {/* RIGHT STAGE: Tabbed Game Review Report & AI Coach */}
+            <div className="lg:col-span-5 flex flex-col gap-2.5 min-h-[520px] lg:h-full lg:min-h-0">
               {showReviewPanel && (
-                <div className="shrink-0 max-h-[260px] overflow-y-auto">
+                <div className="shrink-0 grid grid-cols-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container-low)] p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setReviewPanelTab('report')}
+                    className={`rounded-md py-1.5 text-xs font-semibold transition ${
+                      reviewPanelTab === 'report'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Game Review Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewPanelTab('coach')}
+                    className={`rounded-md py-1.5 text-xs font-semibold transition ${
+                      reviewPanelTab === 'coach'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    AI Coach Chat
+                  </button>
+                </div>
+              )}
+
+              {showReviewPanel && reviewPanelTab === 'report' ? (
+                <div className="flex-1 min-h-0">
                   <GameReviewPanel
                     review={gameReview}
                     isReviewing={isReviewing}
                     playersLabel={reviewPlayersLabel}
+                    whiteName={reviewGameMeta?.whitePlayer || 'White'}
+                    blackName={reviewGameMeta?.blackPlayer || 'Black'}
                     activePly={viewPly}
-                    onSelectPly={(ply) => setViewPly(ply)}
+                    onSelectPly={(ply) => {
+                      setExplainArrows([]);
+                      setViewPly(ply);
+                    }}
                     onStartReview={() => handleRunGameReview()}
                     hasMoves={moves.length > 0}
+                    aiSummaryText={
+                      coachMessages.find((m) => m.role === 'assistant')?.content
+                    }
+                    isAiStreaming={isCoachStreaming}
+                    onOpenAiChat={() => setReviewPanelTab('coach')}
+                    onAskAiAboutMove={(ply) => {
+                      const targetNode = moves.find((m) => m.ply === ply);
+                      if (!targetNode) return;
+                      setReviewPanelTab('coach');
+                      const ctx = buildCoachContext({
+                        fen: targetNode.fenAfter,
+                        historySan: moves.slice(0, ply).map((m) => m.san),
+                        lastMoveNode: targetNode,
+                        lines: targetNode.evaluation?.topLines ?? engineLines,
+                        modeOverride: 'review',
+                      });
+                      const ev = targetNode.evaluation;
+                      runCoachPrompt(
+                        `Explain move ${targetNode.moveNumber}${targetNode.color === 'b' ? '...' : '.'}${targetNode.san}${
+                          ev
+                            ? ` (${ev.classification}, ${ev.evalBefore} -> ${ev.evalAfter}; engine best: ${ev.bestMoveSan})`
+                            : ''
+                        } and show the key threats and lines on the board.`,
+                        { contextOverride: ctx },
+                      );
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="flex-1 min-h-0">
+                  <AiCoachPanel
+                    messages={coachMessages}
+                    isStreaming={isCoachStreaming}
+                    onSendMessage={(text) => runCoachPrompt(text)}
+                    onStopStream={() => {
+                      coachAbortRef.current?.abort();
+                      setIsCoachStreaming(false);
+                    }}
+                    onPlaySuggestedMove={(uciOrSan) => {
+                      setExplainArrows([]);
+                      playMoveInWorkspace(uciOrSan);
+                    }}
+                    lastEvaluation={lastVisibleMove?.evaluation ?? null}
+                    engineLines={engineLines}
+                    isEngineBusy={isEngineBusy}
+                    openingLabel={
+                      route === 'vs-bot'
+                        ? (() => {
+                            const tier = getBotStrengthTier(settings.botSkill);
+                            return `${tier.label} (${tier.elo} · ~${tier.accuracy}% Acc)`;
+                          })()
+                        : currentEco
+                          ? `${currentTitle} · ${currentEco}`
+                          : currentTitle
+                    }
+                    isOnBook={activeLesson ? lessonProgress?.isOnBook : Boolean(recognizedOpening)}
+                    isGambitMode={isGambitLesson}
+                    moveCountLabel={moves.length > 0 ? `${viewPly}/${moves.length}` : undefined}
                   />
                 </div>
               )}
-
-              <div className="flex-1 min-h-0">
-                <AiCoachPanel
-                  messages={coachMessages}
-                  isStreaming={isCoachStreaming}
-                  onSendMessage={(text) => runCoachPrompt(text)}
-                  onStopStream={() => {
-                    coachAbortRef.current?.abort();
-                    setIsCoachStreaming(false);
-                  }}
-                  onPlaySuggestedMove={(uciOrSan) => {
-                    setExplainArrows([]);
-                    playMoveInWorkspace(uciOrSan);
-                  }}
-                  lastEvaluation={lastVisibleMove?.evaluation ?? null}
-                  engineLines={engineLines}
-                  isEngineBusy={isEngineBusy}
-                  openingLabel={
-                    route === 'vs-bot'
-                      ? (() => {
-                          const tier = getBotStrengthTier(settings.botSkill);
-                          return `${tier.label} (${tier.elo} · ~${tier.accuracy}% Acc)`;
-                        })()
-                      : currentEco
-                        ? `${currentTitle} · ${currentEco}`
-                        : currentTitle
-                  }
-                  isOnBook={activeLesson ? lessonProgress?.isOnBook : Boolean(recognizedOpening)}
-                  isGambitMode={isGambitLesson}
-                  moveCountLabel={moves.length > 0 ? `${viewPly}/${moves.length}` : undefined}
-                />
-              </div>
             </div>
           </div>
         )}
