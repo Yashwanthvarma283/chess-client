@@ -189,3 +189,65 @@ export interface GameReviewResult {
     black: Record<string, number>;
   };
 }
+
+export interface ChessComRatings {
+  rapid?: number;
+  blitz?: number;
+  bullet?: number;
+  daily?: number;
+}
+
+export interface ChessComProfile {
+  username: string;
+  displayName?: string;
+  avatarUrl?: string;
+  title?: string;
+  url: string;
+  countryCode?: string;
+  followers?: number;
+  ratings: ChessComRatings;
+  connectedAt: number;
+  lastSyncedAt?: number;
+}
+
+export interface SavedGameReviewSummary {
+  whiteAccuracy: number;
+  blackAccuracy: number;
+  analyzedAt: number;
+  blunderCount: number;
+  mistakeCount: number;
+  inaccuracyCount: number;
+  brilliantCount: number;
+}
+
+export interface ImportedChessComGame {
+  id: string;
+  url: string;
+  archiveUrl: string;
+  endTime: number;
+  rated: boolean;
+  timeClass: string;
+  timeControl: string;
+  eco: string;
+  openingName: string;
+  pgn: string;
+  movesSan: string[];
+  totalMoves: number;
+  white: { username: string; rating: number; result: string };
+  black: { username: string; rating: number; result: string };
+  userColor: 'w' | 'b';
+  userResult: 'win' | 'loss' | 'draw';
+  chesscomAccuracies?: { white?: number; black?: number };
+  savedReview?: SavedGameReviewSummary;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl?: string;
+  authProvider: 'email' | 'google' | 'both';
+  chesscom?: ChessComProfile;
+  settings?: Record<string, unknown>;
+  createdAt: number;
+}

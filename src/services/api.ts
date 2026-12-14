@@ -1,9 +1,13 @@
 import { createActionStreamParser } from '../utils/coachActions';
 import type {
+  AuthUser,
   BoardAction,
+  ChessComProfile,
   GameReviewResult,
+  ImportedChessComGame,
   MoveEvalResult,
   PositionAnalysis,
+  SavedGameReviewSummary,
 } from '../types/chess';
 
 export interface CoachContextPayload {
@@ -43,9 +47,267 @@ export interface CoachContextPayload {
     evalDisplay: string;
     pvSan: string[];
   }>;
+  gameReview?: {
+    whitePlayer?: string;
+    blackPlayer?: string;
+    result?: string;
+    openingName?: string;
+    whiteAccuracy: number;
+    blackAccuracy: number;
+    summary: {
+      white: Record<string, number>;
+      black: Record<string, number>;
+    };
+    keyMoments: Array<{
+      ply: number;
+      moveNumber: number;
+      color: 'w' | 'b';
+      moveSan: string;
+      classification: string;
+      evalBefore: string;
+      evalAfter: string;
+      bestMoveSan: string;
+      winPercentLoss: number;
+    }>;
+  };
 }
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const AUTH_TOKEN_KEY = 'chess_studio_auth_token';
+
+export function getStoredAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuthToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = getStoredAuthToken();
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  };
+}
+
+export async function fetchAuthConfig(): Promise<{
+  googleClientId: string;
+  googleOAuthCodeFlowEnabled: boolean;
+}> {
+  const envId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/config`);
+    if (!res.ok) return { googleClientId: envId, googleOAuthCodeFlowEnabled: false };
+    const data = (await res.json()) as {
+      googleClientId?: string;
+      googleOAuthCodeFlowEnabled?: boolean;
+    };
+    return {
+      googleClientId: envId || data.googleClientId || '',
+      googleOAuthCodeFlowEnabled: Boolean(data.googleOAuthCodeFlowEnabled),
+    };
+  } catch {
+    return { googleClientId: envId, googleOAuthCodeFlowEnabled: false };
+  }
+}
+
+export async function fetchGoogleOAuthUrl(params: {
+  redirectUri: string;
+  state: string;
+}): Promise<{ url: string }> {
+  const qs = new URLSearchParams({
+    redirectUri: params.redirectUri,
+    state: params.state,
+  });
+  const res = await fetch(`${API_BASE}/api/auth/google/url?${qs.toString()}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to prepare Google OAuth');
+  return data;
+}
+
+export async function exchangeGoogleCode(params: {
+  code: string;
+  redirectUri: string;
+}): Promise<{ token: string; user: AuthUser }> {
+  const res = await fetch(`${API_BASE}/api/auth/google/code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Google OAuth code exchange failed');
+  return data;
+}
+
+export async function signupEmail(params: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: AuthUser }> {
+  const res = await fetch(`${API_BASE}/api/auth/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Sign up failed');
+  return data;
+}
+
+export async function loginEmail(params: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: AuthUser }> {
+  const res = await fetch(`${API_BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Login failed');
+  return data;
+}
+
+export async function loginGoogle(params: {
+  credential?: string;
+  accessToken?: string;
+}): Promise<{ token: string; user: AuthUser }> {
+  const res = await fetch(`${API_BASE}/api/auth/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Google sign-in failed');
+  return data;
+}
+
+export async function logoutSession(): Promise<void> {
+  await fetch(`${API_BASE}/api/auth/logout`, {
+    method: 'POST',
+    headers: authHeaders(),
+    credentials: 'include',
+  }).catch(() => {});
+  setStoredAuthToken(null);
+}
+
+export async function fetchCurrentUser(): Promise<AuthUser | null> {
+  const token = getStoredAuthToken();
+  if (!token) return null;
+  const res = await fetch(`${API_BASE}/api/auth/me`, {
+    headers: authHeaders(),
+    credentials: 'include',
+  });
+  if (res.status === 401) {
+    setStoredAuthToken(null);
+    return null;
+  }
+  if (!res.ok) throw new Error('Failed to load session');
+  const data = (await res.json()) as { user: AuthUser };
+  return data.user;
+}
+
+export async function saveUserSettings(settings: Record<string, unknown>): Promise<AuthUser> {
+  const res = await fetch(`${API_BASE}/api/auth/settings`, {
+    method: 'PATCH',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({ settings }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to save settings');
+  return data.user;
+}
+
+export async function connectChessCom(username: string): Promise<{
+  profile: ChessComProfile;
+  user: AuthUser;
+}> {
+  const res = await fetch(`${API_BASE}/api/chesscom/connect`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({ username }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to connect Chess.com account');
+  return data;
+}
+
+export async function disconnectChessCom(): Promise<{ user: AuthUser }> {
+  const res = await fetch(`${API_BASE}/api/chesscom/connect`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+    credentials: 'include',
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to disconnect Chess.com');
+  return data;
+}
+
+export async function fetchChessComGames(): Promise<{
+  profile: ChessComProfile | null;
+  games: ImportedChessComGame[];
+  archives: string[];
+}> {
+  const res = await fetch(`${API_BASE}/api/chesscom/games`, {
+    headers: authHeaders(),
+    credentials: 'include',
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load imported games');
+  return data;
+}
+
+export async function importChessComGames(opts?: {
+  archiveUrl?: string;
+  limit?: number;
+}): Promise<{
+  profile: ChessComProfile;
+  user: AuthUser;
+  games: ImportedChessComGame[];
+  archives: string[];
+  importedCount: number;
+}> {
+  const res = await fetch(`${API_BASE}/api/chesscom/import`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(opts ?? {}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to import Chess.com games');
+  return data;
+}
+
+export async function saveChessComGameReview(
+  gameId: string,
+  summary: SavedGameReviewSummary,
+): Promise<ImportedChessComGame> {
+  const res = await fetch(`${API_BASE}/api/chesscom/games/${encodeURIComponent(gameId)}/save-review`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(summary),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to save game review');
+  return data.game;
+}
 
 export async function fetchHealth(): Promise<{
   ok: boolean;

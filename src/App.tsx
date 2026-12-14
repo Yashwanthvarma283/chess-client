@@ -10,12 +10,15 @@ import {
   ChevronRight,
   GraduationCap,
   Grid3x3,
+  LogIn,
   Menu,
   Play,
   RotateCcw,
   Settings as SettingsIcon,
   Square as SquareIcon,
   Swords,
+  Trophy,
+  User as UserIcon,
   Users,
   X,
   Zap,
@@ -25,13 +28,24 @@ import {
   evaluateMove,
   getEngineMove,
   reviewGame,
+  saveChessComGameReview,
+  saveUserSettings,
   streamCoachChat,
   type CoachContextPayload,
 } from './services/api';
+import { useAuth } from './context/AuthContext';
+import { AuthModal } from './components/AuthModal';
+import { ChessComGamesPage } from './components/ChessComGamesPage';
 import {
+  OPENING_LESSONS,
   lookupLessonProgress,
   recognizeOpeningByFen,
 } from './data/openings';
+import {
+  buildRouteUrl,
+  parseLocation,
+  type PageRoute,
+} from './utils/router';
 import { ChessWorkspaceBoard, type BoardArrow } from './components/ChessWorkspaceBoard';
 import { EvalBar } from './components/EvalBar';
 import { CapturedPiecesPanel } from './components/CapturedPiecesPanel';
@@ -69,19 +83,10 @@ import type {
   CoachMessage,
   EngineLine,
   GameReviewResult,
+  ImportedChessComGame,
   OpeningLesson,
   PlayedMoveNode,
 } from './types/chess';
-
-type PageRoute =
-  | 'openings-list'
-  | 'gambits-list'
-  | 'study-board'
-  | 'repertoire'
-  | 'vs-bot'
-  | 'board-editor'
-  | 'friends'
-  | 'settings';
 
 const START_FEN = new Chess().fen();
 
@@ -96,10 +101,20 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export default function App() {
-  const initialRoomParam = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('room') || undefined;
-  }, []);
+  const { user, openAuthModal } = useAuth();
+
+  const initialLoc = useMemo(
+    () => parseLocation(window.location.pathname, window.location.search),
+    [],
+  );
+  const initialRoomParam = initialLoc.roomCode;
+  const initialLesson = useMemo(
+    () =>
+      initialLoc.lessonId
+        ? OPENING_LESSONS.find((l) => l.id === initialLoc.lessonId) ?? null
+        : null,
+    [initialLoc.lessonId],
+  );
 
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
@@ -113,18 +128,41 @@ export default function App() {
   const settingsRef = useRef<AppSettings>(settings);
   settingsRef.current = settings;
 
-  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+  const updateSettings = useCallback(
+    (patch: Partial<AppSettings>) => {
+      setSettings((prev) => {
+        const next = {
+          ...prev,
+          ...patch,
+          botSkill: normalizeBotSkill(patch.botSkill ?? prev.botSkill),
+        };
+        settingsRef.current = next;
+        localStorage.setItem('chess_studio_settings', JSON.stringify(next));
+        if (user) {
+          void saveUserSettings(next as unknown as Record<string, unknown>).catch(() => {});
+        }
+        return next;
+      });
+    },
+    [user],
+  );
+
+  useEffect(() => {
+    if (!user?.settings) return;
     setSettings((prev) => {
-      const next = {
+      const merged = {
         ...prev,
-        ...patch,
-        botSkill: normalizeBotSkill(patch.botSkill ?? prev.botSkill),
+        ...(user.settings as Partial<AppSettings>),
       };
-      settingsRef.current = next;
-      localStorage.setItem('chess_studio_settings', JSON.stringify(next));
-      return next;
+      const normalized = {
+        ...merged,
+        botSkill: normalizeBotSkill(Number(merged.botSkill) || prev.botSkill),
+      };
+      settingsRef.current = normalized;
+      localStorage.setItem('chess_studio_settings', JSON.stringify(normalized));
+      return normalized;
     });
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', settings.isDark);
@@ -132,9 +170,72 @@ export default function App() {
   }, [settings.isDark, settings.soundEnabled]);
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [route, setRoute] = useState<PageRoute>(initialRoomParam ? 'friends' : 'openings-list');
-  const [activeLesson, setActiveLesson] = useState<OpeningLesson | null>(null);
+  const [route, setRoute] = useState<PageRoute>(initialLoc.route);
+  const [activeLesson, setActiveLesson] = useState<OpeningLesson | null>(initialLesson);
   const [showReviewPanel, setShowReviewPanel] = useState(false);
+
+  const navigateTo = useCallback(
+    (
+      target: PageRoute,
+      opts?: { lessonId?: string; roomCode?: string; replace?: boolean },
+    ) => {
+      setRoute(target);
+      const nextUrl = buildRouteUrl(target, opts);
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (currentUrl !== nextUrl) {
+        if (opts?.replace) {
+          window.history.replaceState(null, '', nextUrl);
+        } else {
+          window.history.pushState(null, '', nextUrl);
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    if (initialLoc.authModal && !searchParams.has('code') && !searchParams.has('error')) {
+      openAuthModal(initialLoc.authModal);
+    }
+    if (window.location.pathname === '/' && !initialLoc.roomCode) {
+      window.history.replaceState(null, '', buildRouteUrl(initialLoc.route));
+    }
+  }, [initialLoc, openAuthModal]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseLocation(window.location.pathname, window.location.search);
+      setRoute(parsed.route);
+      if (parsed.lessonId) {
+        const found = OPENING_LESSONS.find((l) => l.id === parsed.lessonId) ?? null;
+        setActiveLesson(found);
+        if (found) {
+          setOrientation(found.color === 'w' ? 'white' : 'black');
+        }
+      }
+      if (parsed.authModal) {
+        openAuthModal(parsed.authModal);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [openAuthModal]);
+
+  useEffect(() => {
+    const titles: Record<PageRoute, string> = {
+      'openings-list': 'Openings Coach — GambitAI',
+      'gambits-list': 'Gambits Lab — GambitAI',
+      'study-board': activeLesson ? `${activeLesson.name} — GambitAI` : 'Analysis Board — GambitAI',
+      repertoire: 'My Repertoire — GambitAI',
+      'chesscom-games': 'Chess.com Games — GambitAI',
+      'vs-bot': 'Play vs Bot — GambitAI',
+      'board-editor': 'Board Editor — GambitAI',
+      friends: 'Play with Friends — GambitAI',
+      settings: 'Settings — GambitAI',
+    };
+    document.title = titles[route];
+  }, [activeLesson, route]);
 
   const [repertoireStats, setRepertoireStats] = useState<RepertoireStats>(() => {
     try {
@@ -161,7 +262,9 @@ export default function App() {
   // Move timeline state
   const [moves, setMoves] = useState<PlayedMoveNode[]>([]);
   const [viewPly, setViewPly] = useState<number>(0);
-  const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+  const [orientation, setOrientation] = useState<'white' | 'black'>(() =>
+    initialLesson?.color === 'b' ? 'black' : 'white',
+  );
   const movesRef = useRef<PlayedMoveNode[]>([]);
   const viewPlyRef = useRef<number>(0);
   movesRef.current = moves;
@@ -204,6 +307,12 @@ export default function App() {
   const [gameReview, setGameReview] = useState<GameReviewResult | null>(null);
   const [isReviewing, setIsReviewing] = useState(false);
   const [reviewPlayersLabel, setReviewPlayersLabel] = useState<string | undefined>(undefined);
+  const [reviewGameMeta, setReviewGameMeta] = useState<{
+    whitePlayer?: string;
+    blackPlayer?: string;
+    result?: string;
+    openingName?: string;
+  } | null>(null);
 
   // Coach Chat & temporary explanation lines state
   const [coachMessages, setCoachMessages] = useState<CoachMessage[]>([]);
@@ -284,6 +393,15 @@ export default function App() {
       historySan?: string[];
       lastMoveNode?: PlayedMoveNode | null;
       lines?: EngineLine[];
+      gameReviewOverride?: GameReviewResult | null;
+      reviewMetaOverride?: {
+        whitePlayer?: string;
+        blackPlayer?: string;
+        result?: string;
+        openingName?: string;
+      } | null;
+      userColorOverride?: 'w' | 'b';
+      modeOverride?: CoachContextPayload['mode'];
     }): CoachContextPayload => {
       const fenToUse = override?.fen ?? currentFen;
       const historySan = override?.historySan ?? visibleMoves.map((m) => m.san);
@@ -293,16 +411,19 @@ export default function App() {
       const rec = recognizeOpeningByFen(fenToUse);
       const bookProg = activeLesson ? lookupLessonProgress(activeLesson, historySan) : null;
       const userColor: 'w' | 'b' =
-        route === 'vs-bot'
+        override?.userColorOverride ??
+        (route === 'vs-bot'
           ? botColorRef.current === 'w'
             ? 'b'
             : 'w'
           : orientation === 'white'
             ? 'w'
-            : 'b';
+            : 'b');
+      const activeReview = override?.gameReviewOverride !== undefined ? override.gameReviewOverride : gameReview;
+      const activeReviewMeta = override?.reviewMetaOverride !== undefined ? override.reviewMetaOverride : reviewGameMeta;
 
       return {
-        mode: route === 'vs-bot' ? 'sandbox' : showReviewPanel ? 'review' : 'practice',
+        mode: override?.modeOverride ?? (route === 'vs-bot' ? 'sandbox' : showReviewPanel ? 'review' : 'practice'),
         fen: fenToUse,
         turn: chessObj.turn(),
         userColor,
@@ -352,9 +473,33 @@ export default function App() {
           evalDisplay: l.evalDisplay,
           pvSan: l.pvSan,
         })),
+        gameReview: activeReview
+          ? {
+              whitePlayer: activeReviewMeta?.whitePlayer,
+              blackPlayer: activeReviewMeta?.blackPlayer,
+              result: activeReviewMeta?.result,
+              openingName: activeReviewMeta?.openingName,
+              whiteAccuracy: activeReview.whiteAccuracy,
+              blackAccuracy: activeReview.blackAccuracy,
+              summary: activeReview.summary,
+              keyMoments: activeReview.moves
+                .filter((m) => ['brilliant', 'great', 'inaccuracy', 'mistake', 'blunder'].includes(m.classification))
+                .map((m) => ({
+                  ply: m.ply,
+                  moveNumber: m.moveNumber,
+                  color: m.color,
+                  moveSan: m.moveSan,
+                  classification: m.classification,
+                  evalBefore: m.evalBefore,
+                  evalAfter: m.evalAfter,
+                  bestMoveSan: m.bestMoveSan,
+                  winPercentLoss: m.winPercentLoss,
+                })),
+            }
+          : undefined,
       };
     },
-    [activeLesson, currentFen, engineLines, lastVisibleMove, orientation, route, showReviewPanel, visibleMoves],
+    [activeLesson, currentFen, engineLines, gameReview, lastVisibleMove, orientation, reviewGameMeta, route, showReviewPanel, visibleMoves],
   );
 
   const triggerBotMove = useCallback(
@@ -1019,7 +1164,7 @@ export default function App() {
   const openLessonOnBoard = (lesson: OpeningLesson) => {
     setActiveLesson(lesson);
     setShowReviewPanel(false);
-    setRoute('study-board');
+    navigateTo('study-board', { lessonId: lesson.id });
     setExplainArrows([]);
     movesRef.current = [];
     viewPlyRef.current = 0;
@@ -1091,12 +1236,29 @@ export default function App() {
     }
   };
 
-  const handleRunGameReview = async (overrideMoves?: string[], label?: string) => {
+  const handleRunGameReview = async (
+    overrideMoves?: string[],
+    label?: string,
+    opts?: {
+      chesscomGameId?: string;
+      userColor?: 'w' | 'b';
+      meta?: {
+        whitePlayer?: string;
+        blackPlayer?: string;
+        result?: string;
+        openingName?: string;
+      };
+      autoAiSummary?: boolean;
+    },
+  ) => {
     const targetMoves = overrideMoves ?? moves.map((m) => m.san);
     if (targetMoves.length === 0) return;
 
     setIsReviewing(true);
     setReviewPlayersLabel(label);
+    if (opts?.meta !== undefined) {
+      setReviewGameMeta(opts.meta);
+    }
     try {
       const result = await reviewGame(targetMoves, 12);
       setGameReview(result);
@@ -1114,8 +1276,43 @@ export default function App() {
         evaluation: m,
         isBook: m.classification === 'book',
       }));
+      movesRef.current = reconstructed;
+      viewPlyRef.current = reconstructed.length;
       setMoves(reconstructed);
       setViewPly(reconstructed.length);
+
+      if (opts?.chesscomGameId) {
+        const wSum = result.summary.white;
+        const bSum = result.summary.black;
+        const userSideSum = opts.userColor === 'b' ? bSum : wSum;
+        void saveChessComGameReview(opts.chesscomGameId, {
+          whiteAccuracy: result.whiteAccuracy,
+          blackAccuracy: result.blackAccuracy,
+          analyzedAt: Date.now(),
+          blunderCount: userSideSum.blunder ?? 0,
+          mistakeCount: userSideSum.mistake ?? 0,
+          inaccuracyCount: userSideSum.inaccuracy ?? 0,
+          brilliantCount: userSideSum.brilliant ?? 0,
+        }).catch(() => {});
+      }
+
+      if (opts?.autoAiSummary && reconstructed.length > 0) {
+        const finalNode = reconstructed[reconstructed.length - 1];
+        const ctx = buildCoachContext({
+          fen: finalNode.fenAfter,
+          historySan: reconstructed.map((m) => m.san),
+          lastMoveNode: finalNode,
+          gameReviewOverride: result,
+          reviewMetaOverride: opts.meta ?? reviewGameMeta,
+          userColorOverride: opts.userColor,
+          modeOverride: 'review',
+        });
+        const sideWord = opts.userColor === 'b' ? 'Black' : 'White';
+        runCoachPrompt(
+          `Analyze this full game from ${sideWord}'s perspective using the Stockfish review data. Cover: 1) Overall performance & accuracy, 2) Opening phase, 3) The 2-3 most critical turning points (with move numbers and better moves), and 4) Top improvement takeaways.`,
+          { silentUserBubble: true, contextOverride: ctx },
+        );
+      }
     } catch {
       // ignore
     } finally {
@@ -1126,9 +1323,65 @@ export default function App() {
   const handleReviewMultiplayerGame = (movesSan: string[], playersLabel: string) => {
     setActiveLesson(null);
     setShowReviewPanel(true);
-    setRoute('study-board');
+    navigateTo('study-board');
     setCoachMessages([]);
-    handleRunGameReview(movesSan, playersLabel);
+    void handleRunGameReview(movesSan, playersLabel, { autoAiSummary: true });
+  };
+
+  const handleAnalyzeChessComGame = (game: ImportedChessComGame) => {
+    setActiveLesson(null);
+    setShowReviewPanel(true);
+    setGameReview(null);
+    setExplainArrows([]);
+    setCoachMessages([]);
+    setOrientation(game.userColor === 'w' ? 'white' : 'black');
+    navigateTo('study-board');
+
+    // Immediately load the game moves on the board while Stockfish analyzes in the background
+    const probe = new Chess();
+    const initialNodes: PlayedMoveNode[] = [];
+    for (let i = 0; i < game.movesSan.length; i++) {
+      const fenBefore = probe.fen();
+      try {
+        const played = probe.move(game.movesSan[i]);
+        if (!played) break;
+        initialNodes.push({
+          id: `cc-pre-${i + 1}`,
+          ply: i + 1,
+          moveNumber: Math.ceil((i + 1) / 2),
+          color: played.color,
+          san: played.san,
+          uci: `${played.from}${played.to}${played.promotion ?? ''}`,
+          from: played.from,
+          to: played.to,
+          fenBefore,
+          fenAfter: probe.fen(),
+        });
+      } catch {
+        break;
+      }
+    }
+    movesRef.current = initialNodes;
+    viewPlyRef.current = initialNodes.length;
+    setMoves(initialNodes);
+    setViewPly(initialNodes.length);
+
+    const whiteLabel = `${game.white.username} (${game.white.rating || '?'})`;
+    const blackLabel = `${game.black.username} (${game.black.rating || '?'})`;
+    const resultLabel =
+      game.userResult === 'win' ? 'Win' : game.userResult === 'loss' ? 'Loss' : 'Draw';
+
+    void handleRunGameReview(game.movesSan, `${whiteLabel} vs ${blackLabel}`, {
+      chesscomGameId: game.id,
+      userColor: game.userColor,
+      meta: {
+        whitePlayer: whiteLabel,
+        blackPlayer: blackLabel,
+        result: `${resultLabel} for ${game.userColor === 'w' ? 'White' : 'Black'}`,
+        openingName: game.eco ? `${game.eco} · ${game.openingName}` : game.openingName,
+      },
+      autoAiSummary: true,
+    });
   };
 
   const boardArrows = useMemo<BoardArrow[]>(() => {
@@ -1173,6 +1426,7 @@ export default function App() {
     { route: 'openings-list', label: 'Openings Coach', icon: GraduationCap },
     { route: 'gambits-list', label: 'Gambits Lab', icon: Zap },
     { route: 'repertoire', label: 'My Repertoire', icon: Bookmark },
+    { route: 'chesscom-games', label: 'Chess.com Games', icon: Trophy },
     { route: 'vs-bot', label: 'Play vs Bot', icon: Swords },
     { route: 'board-editor', label: 'Board Editor', icon: Grid3x3 },
     { route: 'friends', label: 'Play with Friends', icon: Users },
@@ -1182,7 +1436,7 @@ export default function App() {
   const handleNavClick = (target: PageRoute) => {
     setMenuOpen(false);
     setShowReviewPanel(false);
-    setRoute(target);
+    navigateTo(target);
     if (target === 'vs-bot' && !botSessionRef.current.active && route !== 'vs-bot') {
       ++botRequestIdRef.current;
       setIsBotThinking(false);
@@ -1219,7 +1473,7 @@ export default function App() {
           {route === 'study-board' && activeLesson && (
             <button
               type="button"
-              onClick={() => setRoute(isGambitLesson ? 'gambits-list' : 'openings-list')}
+              onClick={() => navigateTo(isGambitLesson ? 'gambits-list' : 'openings-list')}
               className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold bg-[var(--bg-container)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -1235,7 +1489,9 @@ export default function App() {
                   ? 'Gambits'
                   : route === 'repertoire'
                     ? 'My Repertoire'
-                    : route === 'friends'
+                    : route === 'chesscom-games'
+                      ? 'Chess.com Games'
+                      : route === 'friends'
                       ? 'Play with Friends'
                       : route === 'settings'
                         ? 'Settings'
@@ -1259,45 +1515,81 @@ export default function App() {
           </div>
         </div>
 
-        {/* Play White / Play Black switch on board pages */}
-        {isBoardRoute && (
-          <div className="inline-flex rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] p-0.5 gap-0.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Play White / Play Black switch on board pages */}
+          {isBoardRoute && (
+            <div className="inline-flex rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] p-0.5 gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (route === 'vs-bot') {
+                    switchVsBotSide('w');
+                  } else {
+                    setOrientation('white');
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
+                  (route === 'vs-bot' ? botColor === 'b' : orientation === 'white')
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Play White
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (route === 'vs-bot') {
+                    switchVsBotSide('b');
+                  } else {
+                    setOrientation('black');
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
+                  (route === 'vs-bot' ? botColor === 'w' : orientation === 'black')
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Play Black
+              </button>
+            </div>
+          )}
+
+          {user ? (
             <button
               type="button"
-              onClick={() => {
-                if (route === 'vs-bot') {
-                  switchVsBotSide('w');
-                } else {
-                  setOrientation('white');
-                }
-              }}
-              className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
-                (route === 'vs-bot' ? botColor === 'b' : orientation === 'white')
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              onClick={() => handleNavClick('settings')}
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-container)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition"
+              title={user.chesscom ? `Connected: @${user.chesscom.username}` : 'Account & Settings'}
             >
-              Play White
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name}
+                  className="h-5 w-5 rounded-full object-cover"
+                />
+              ) : (
+                <UserIcon className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+              )}
+              <span className="hidden sm:inline max-w-[110px] truncate">{user.name}</span>
+              {user.chesscom && (
+                <span className="hidden md:inline rounded bg-[var(--bg-container-highest)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-primary)]">
+                  @{user.chesscom.username}
+                </span>
+              )}
             </button>
+          ) : (
             <button
               type="button"
-              onClick={() => {
-                if (route === 'vs-bot') {
-                  switchVsBotSide('b');
-                } else {
-                  setOrientation('black');
-                }
-              }}
-              className={`px-2.5 py-1 rounded-sm text-xs font-semibold transition ${
-                (route === 'vs-bot' ? botColor === 'w' : orientation === 'black')
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              onClick={() => openAuthModal('login')}
+              className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] px-3 py-1 text-xs font-semibold hover:opacity-90 transition"
             >
-              Play Black
+              <LogIn className="h-3.5 w-3.5" />
+              <span>Sign In</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </header>
 
       {/* Slide-out Left Options Drawer */}
@@ -1333,7 +1625,7 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="flex flex-col gap-1">
+        <nav className="flex flex-col gap-1 flex-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -1359,6 +1651,48 @@ export default function App() {
             );
           })}
         </nav>
+
+        <div className="pt-3 border-t border-[var(--border-subtle)]">
+          {user ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick('settings')}
+              className="w-full flex items-center gap-2.5 rounded-lg bg-[var(--bg-container)] border border-[var(--border-subtle)] p-2.5 text-left hover:border-[var(--accent-primary)] transition"
+            >
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name}
+                  className="h-8 w-8 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <div className="h-8 w-8 rounded-full bg-[var(--bg-container-highest)] flex items-center justify-center text-[var(--accent-primary)] shrink-0">
+                  <UserIcon className="h-4 w-4" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                  {user.name}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                  {user.chesscom ? `@${user.chesscom.username}` : user.email}
+                </div>
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openAuthModal('login');
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-on-primary)] py-2 text-xs font-semibold hover:opacity-90 transition"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>Sign In / Google</span>
+            </button>
+          )}
+        </div>
       </aside>
 
       {/* Main Content */}
@@ -1382,8 +1716,19 @@ export default function App() {
           />
         )}
 
+        {route === 'chesscom-games' && (
+          <ChessComGamesPage
+            onAnalyzeGame={handleAnalyzeChessComGame}
+            onOpenSettings={() => handleNavClick('settings')}
+          />
+        )}
+
         {route === 'settings' && (
-          <SettingsPage settings={settings} onChange={updateSettings} />
+          <SettingsPage
+            settings={settings}
+            onChange={updateSettings}
+            onOpenChessComGames={() => handleNavClick('chesscom-games')}
+          />
         )}
 
         {route === 'board-editor' && (
@@ -1692,6 +2037,7 @@ export default function App() {
           </div>
         )}
       </main>
+      <AuthModal />
     </div>
   );
 }
