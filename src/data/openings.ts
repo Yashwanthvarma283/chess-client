@@ -2496,6 +2496,1087 @@ export const OPENING_LESSONS: OpeningLesson[] = [
       },
     ],
   },
+
+  {
+    id: 'albin-countergambit',
+    eco: 'D08',
+    name: 'Albin Countergambit',
+    category: 'gambit',
+    color: 'b',
+    difficulty: 'Intermediate',
+    summary:
+      'Black counters the Queen’s Gambit on move 2 with 2...e5! sacrificing a pawn to drive a wedge to d4 and unleash ferocious tactical traps.',
+    keyIdeas: [
+      'Push 3...d4 to cramp White’s queenside knight and take central space.',
+      'Attack the weak e3/f2 squares with ...Bb4+, ...Nc6, and ...Qe7.',
+      'Use the Lasker Trap if White carelessly plays 4.e3?.',
+    ],
+    trapsToKnow: [
+      'The Lasker Trap: 4.e3? Bb4+ 5.Bd2 dxe3! 6.Bxb4?? exf2+ 7.Ke2 fxg1=N+! winning the queen.',
+    ],
+    tree: [
+      {
+        san: 'd4',
+        note: 'White opens with the Queen’s Pawn.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'd5',
+            note: 'Black mirrors in the center.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'c4',
+                note: 'White offers the Queen’s Gambit.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'e5',
+                    note: 'Albin Countergambit! Strikes back immediately against White’s center.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'dxe5',
+                        note: 'White accepts the gambit pawn.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'd4',
+                            note: 'Crucial wedge! Takes away c3 from White’s knight and cramps the position.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'Nf3',
+                                note: 'Best! White develops and prepares to attack d4.',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'Nc6',
+                                    note: 'Develops with tempo against e5 and supports ...Bg4 or ...Be6.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'g3',
+                                        note: 'Prepares to fianchetto the bishop and challenge the dark squares.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'Be6',
+                                            note: 'Targets c4 and clears the back rank for ...Qd7 and ...O-O-O.',
+                                            tag: 'mainline',
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                              {
+                                san: 'e3',
+                                note: 'Natural-looking move, but falls straight into the Lasker Trap!',
+                                tag: 'trap',
+                                children: [
+                                  {
+                                    san: 'Bb4+',
+                                    note: 'Develops with check and sets the lethal tactical snare.',
+                                    tag: 'refutation',
+                                    children: [
+                                      {
+                                        san: 'Bd2',
+                                        note: 'Blocks the check, hoping to trade bishops.',
+                                        tag: 'trap',
+                                        children: [
+                                          {
+                                            san: 'dxe3',
+                                            note: 'Brilliant! Ignores the bishop on b4 to shred White’s f2 square.',
+                                            tag: 'refutation',
+                                            children: [
+                                              {
+                                                san: 'Bxb4',
+                                                note: 'White grabs the "free" bishop—a fatal blunder!',
+                                                tag: 'trap',
+                                                children: [
+                                                  {
+                                                    san: 'exf2+',
+                                                    note: 'Forces the White king off the defense of the queen.',
+                                                    tag: 'refutation',
+                                                    children: [
+                                                      {
+                                                        san: 'Ke2',
+                                                        note: 'Only move if White avoids Kxf2 Qxd1.',
+                                                        tag: 'trap',
+                                                        children: [
+                                                          {
+                                                            san: 'fxg1=N+',
+                                                            note: 'Famous Lasker Trap underpromotion! Knight check wins material on the spot.',
+                                                            tag: 'refutation',
+                                                          },
+                                                        ],
+                                                      },
+                                                    ],
+                                                  },
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'fried-liver-attack',
+    eco: 'C57',
+    name: 'Fried Liver Attack',
+    category: 'gambit',
+    color: 'w',
+    difficulty: 'Beginner',
+    summary:
+      'One of chess’s deadliest attacking gambits: White sacrifices a knight on f7 to drag Black’s king into the center for a mating hunt.',
+    keyIdeas: [
+      'Strike f7 with 4.Ng5 before Black castles.',
+      'Meet 5...Nxd5? with the iconic 6.Nxf7! Kxf7 7.Qf3+.',
+      'Bring Nc3 and d4 quickly against the exposed Black king.',
+    ],
+    trapsToKnow: [
+      'After 6.Nxf7 Kxf7 7.Qf3+ Ke6, 8.Nc3 pins the d5 knight and piles massive pressure onto Black’s king.',
+    ],
+    tree: [
+      {
+        san: 'e4',
+        note: 'Claims central space and opens the bishop diagonal.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'e5',
+            note: 'Symmetrical central response.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'Nf3',
+                note: 'Attacks e5 and develops toward the center.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'Nc6',
+                    note: 'Defends e5 solidly.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'Bc4',
+                        note: 'Targets f7 directly along the a2-g8 diagonal.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'Nf6',
+                            note: 'Two Knights Defense: attacks e4 instead of blocking with ...Bc5.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'Ng5',
+                                note: 'Doubles the attack on f7 immediately!',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'd5',
+                                    note: 'Blocks the bishop’s path to f7.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'exd5',
+                                        note: 'Opens the e-file and maintains pressure.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'Nxd5',
+                                            note: 'Natural recapture—walking right into the Fried Liver sacrifice!',
+                                            tag: 'trap',
+                                            children: [
+                                              {
+                                                san: 'Nxf7',
+                                                note: 'The Fried Liver! Sacrifices the knight to expose Black’s king.',
+                                                tag: 'refutation',
+                                                children: [
+                                                  {
+                                                    san: 'Kxf7',
+                                                    note: 'Forced, or Black loses the queen and rook.',
+                                                    tag: 'mainline',
+                                                    children: [
+                                                      {
+                                                        san: 'Qf3+',
+                                                        note: 'Forks the Black king and pins the d5 knight!',
+                                                        tag: 'mainline',
+                                                        children: [
+                                                          {
+                                                            san: 'Ke6',
+                                                            note: 'Only square that defends the d5 knight.',
+                                                            tag: 'mainline',
+                                                            children: [
+                                                              {
+                                                                san: 'Nc3',
+                                                                note: 'Adds a third attacker to d5—Black’s king is stranded in the middle.',
+                                                                tag: 'mainline',
+                                                              },
+                                                            ],
+                                                          },
+                                                        ],
+                                                      },
+                                                    ],
+                                                  },
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                          {
+                                            san: 'Na5',
+                                            note: 'Polerio Defense: Black’s best theoretical reply, sacrificing a pawn for initiative.',
+                                            tag: 'sideline',
+                                            children: [
+                                              {
+                                                san: 'Bb5+',
+                                                note: 'Checks Black and keeps the extra pawn safely.',
+                                                tag: 'mainline',
+                                                children: [
+                                                  {
+                                                    san: 'c6',
+                                                    note: 'Drives the bishop away while gaining queenside play.',
+                                                    tag: 'mainline',
+                                                    children: [
+                                                      {
+                                                        san: 'dxc6',
+                                                        note: 'Opens lines against Black’s queenside.',
+                                                        tag: 'mainline',
+                                                        children: [
+                                                          {
+                                                            san: 'bxc6',
+                                                            note: 'Recaptures toward the center and kicks the bishop.',
+                                                            tag: 'mainline',
+                                                          },
+                                                        ],
+                                                      },
+                                                    ],
+                                                  },
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'scotch-game',
+    eco: 'C44',
+    name: 'Scotch Game',
+    category: 'e4',
+    color: 'w',
+    difficulty: 'Beginner',
+    summary:
+      'A direct, energetic 1.e4 opening favored by Garry Kasparov: White immediately breaks open the center with 3.d4 to seize space and piece activity.',
+    keyIdeas: [
+      'Open the center on move 3 before Black can stabilize.',
+      'Trade on c6 or keep central tension with Be3, c3, and Qd2.',
+      'Build a space advantage on the kingside with f4 and O-O-O.',
+    ],
+    trapsToKnow: [
+      'In the Classical 4...Bc5, 5.Be3 Qf6 6.c3 avoids ...Bxd4 tricks while preparing Nd2 and f4.',
+    ],
+    tree: [
+      {
+        san: 'e4',
+        note: 'Claims the center and opens diagonals.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'e5',
+            note: 'Symmetrical reply.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'Nf3',
+                note: 'Attacks e5.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'Nc6',
+                    note: 'Defends e5.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'd4',
+                        note: 'The Scotch Game! Immediately challenges e5 and opens the position.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'exd4',
+                            note: 'Practically forced so Black doesn’t get crushed in space.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'Nxd4',
+                                note: 'Centralizes the knight with active scope.',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'Bc5',
+                                    note: 'Classical Scotch: attacks the d4 knight right away.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'Be3',
+                                        note: 'Defends d4 and sets up tactical threats against c5.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'Qf6',
+                                            note: 'Increases pressure on d4 and stops Bxc5.',
+                                            tag: 'mainline',
+                                            children: [
+                                              {
+                                                san: 'c3',
+                                                note: 'Solidifies d4 and prepares Bc4 or Nd2.',
+                                                tag: 'mainline',
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                  {
+                                    san: 'Nf6',
+                                    note: 'Schmidt Variation: counterattacks e4 instead of d4.',
+                                    tag: 'sideline',
+                                    children: [
+                                      {
+                                        san: 'Nxc6',
+                                        note: 'Damages Black’s pawn structure and clears the center.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'bxc6',
+                                            note: 'Captures toward the center.',
+                                            tag: 'mainline',
+                                            children: [
+                                              {
+                                                san: 'e5',
+                                                note: 'Gains space and forces Black’s knight to move awkwardly.',
+                                                tag: 'mainline',
+                                                children: [
+                                                  {
+                                                    san: 'Qe7',
+                                                    note: 'Pins e5 to the White king.',
+                                                    tag: 'mainline',
+                                                    children: [
+                                                      {
+                                                        san: 'Qe2',
+                                                        note: 'Unpins and defends e5 cleanly.',
+                                                        tag: 'mainline',
+                                                      },
+                                                    ],
+                                                  },
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'petrov-defense',
+    eco: 'C42',
+    name: "Petrov's Defense",
+    category: 'defense',
+    color: 'b',
+    difficulty: 'Intermediate',
+    summary:
+      'A rock-solid Grandmaster counterattack against 1.e4 e5 2.Nf3: Black strikes e4 immediately with 2...Nf6 to neutralize White’s opening initiative.',
+    keyIdeas: [
+      'Always play 3...d6! before taking on e4 to avoid the deadly Qe2 pin.',
+      'Plant a strong knight on e4 or trade into balanced symmetrical structures.',
+      'Develop cleanly with ...d5, ...Be7, ...O-O, and ...Nc6.',
+    ],
+    trapsToKnow: [
+      'Copycat Trap: 3.Nxe5 Nxe4?? 4.Qe2! Nf6?? 5.Nc6+! discovers an attack on Black’s queen.',
+    ],
+    tree: [
+      {
+        san: 'e4',
+        note: 'Claims central space.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'e5',
+            note: 'Symmetrical response.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'Nf3',
+                note: 'Attacks e5.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'Nf6',
+                    note: "Petrov's Defense! Counterattacks e4 rather than defending passively.",
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'Nxe5',
+                        note: 'White takes the e5 pawn.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'd6',
+                            note: 'Essential! Kicks the knight first before capturing on e4.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'Nf3',
+                                note: 'Knight retreats cleanly.',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'Nxe4',
+                                    note: 'Now Black safely restores material equality.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'd4',
+                                        note: 'White stakes central space.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'd5',
+                                            note: 'Anchors the e4 knight and secures central territory.',
+                                            tag: 'mainline',
+                                            children: [
+                                              {
+                                                san: 'Bd3',
+                                                note: 'Develops and challenges the e4 knight.',
+                                                tag: 'mainline',
+                                                children: [
+                                                  {
+                                                    san: 'Nc6',
+                                                    note: 'Active development aiming at d4 and f5.',
+                                                    tag: 'mainline',
+                                                  },
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                          {
+                            san: 'Nxe4',
+                            note: 'The Copycat Blunder! Never recapture immediately without 3...d6.',
+                            tag: 'trap',
+                            children: [
+                              {
+                                san: 'Qe2',
+                                note: 'Pins the e4 knight against the king!',
+                                tag: 'refutation',
+                                children: [
+                                  {
+                                    san: 'Qe7',
+                                    note: 'Avoids losing the queen, but White still wins a pawn cleanly.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'Qxe4',
+                                        note: 'White keeps a healthy extra pawn after 5...d6 6.d4.',
+                                        tag: 'refutation',
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'nimzo-indian-defense',
+    eco: 'E20',
+    name: 'Nimzo-Indian Defense',
+    category: 'defense',
+    color: 'b',
+    difficulty: 'Advanced',
+    summary:
+      'One of the highest-scoring defenses at Grandmaster level: Black pins the c3 knight with 3...Bb4 to control e4 and damage White’s pawn structure.',
+    keyIdeas: [
+      'Control the e4 square with pieces rather than occupying the center with pawns early.',
+      'Be ready to trade ...Bxc3+ to inflict doubled c-pawns and blockade them with ...c5 and ...Ba6.',
+      'Castle fast and strike the center with ...d5 or ...c5.',
+    ],
+    trapsToKnow: [
+      'Against 4.e3 O-O 5.Bd3 d5 6.Nf3 c5, Black gets smooth development and immediate central counterplay.',
+    ],
+    tree: [
+      {
+        san: 'd4',
+        note: 'White claims central space.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'Nf6',
+            note: 'Controls e4 and keeps structure flexible.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'c4',
+                note: 'White expands on the queenside and fights for d5.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'e6',
+                    note: 'Opens the dark-squared bishop and prepares ...Bb4.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'Nc3',
+                        note: 'Prepares e4—the invitation for the Nimzo-Indian!',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'Bb4',
+                            note: 'Nimzo-Indian Defense! Pins the c3 knight and fights for control of e4.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'e3',
+                                note: 'Rubinstein System: the most solid and common Grandmaster reply.',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'O-O',
+                                    note: 'Tucks the king away immediately.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'Bd3',
+                                        note: 'Natural development eyeing h7 and supporting e4.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'd5',
+                                            note: 'Claims central space and locks down e4.',
+                                            tag: 'mainline',
+                                            children: [
+                                              {
+                                                san: 'Nf3',
+                                                note: 'Develops toward castling.',
+                                                tag: 'mainline',
+                                                children: [
+                                                  {
+                                                    san: 'c5',
+                                                    note: 'Attacks d4 and creates rich dynamic tension.',
+                                                    tag: 'mainline',
+                                                  },
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                              {
+                                san: 'Qc2',
+                                note: 'Classical Variation: prevents doubled c-pawns by defending c3 with the queen.',
+                                tag: 'sideline',
+                                children: [
+                                  {
+                                    san: 'd5',
+                                    note: 'Challenges White’s center while the queen sits on c2.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'cxd5',
+                                        note: 'Opens the c-file.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'Qxd5',
+                                            note: 'Active central recapture with tempo.',
+                                            tag: 'mainline',
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'pirc-defense',
+    eco: 'B07',
+    name: 'Pirc Defense',
+    category: 'defense',
+    color: 'b',
+    difficulty: 'Intermediate',
+    summary:
+      'A hypermodern counterattacking defense against 1.e4: Black invites White to build a big center, then undermines it with ...Bg7, ...c5, or ...e5.',
+    keyIdeas: [
+      'Fianchetto on g7 to exert long-range pressure down the h8-a1 diagonal.',
+      'Castle quickly and wait for the right moment to strike with ...c5 or ...e5.',
+      'Avoid passive play—counterattack White’s center before an Austrian Attack develops.',
+    ],
+    trapsToKnow: [
+      'Against the sharp Austrian Attack (4.f4), stay solid with 4...Bg7 5.Nf3 O-O and strike back on the dark squares.',
+    ],
+    tree: [
+      {
+        san: 'e4',
+        note: 'White claims the center.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'd6',
+            note: 'Prepares ...Nf6 without allowing e5.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'd4',
+                note: 'White builds the full pawn center.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'Nf6',
+                    note: 'Develops and immediately pressures e4.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'Nc3',
+                        note: 'Defends e4 cleanly.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'g6',
+                            note: 'Pirc Defense! Prepares the monster dark-squared bishop on g7.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'Nf3',
+                                note: 'Classical System: solid, principled development.',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'Bg7',
+                                    note: 'Completes the kingside fianchetto aiming at d4.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'Be2',
+                                        note: 'Prepares kingside castling smoothly.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'O-O',
+                                            note: 'King safety secured; Black is ready for ...c6 or ...Bg4.',
+                                            tag: 'mainline',
+                                            children: [
+                                              {
+                                                san: 'O-O',
+                                                note: 'White castles.',
+                                                tag: 'mainline',
+                                                children: [
+                                                  {
+                                                    san: 'c6',
+                                                    note: 'Prepares queenside expansion with ...b5 or ...Qc7 + ...e5.',
+                                                    tag: 'mainline',
+                                                  },
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                              {
+                                san: 'f4',
+                                note: 'Austrian Attack! White launches an aggressive three-pawn center.',
+                                tag: 'sideline',
+                                children: [
+                                  {
+                                    san: 'Bg7',
+                                    note: 'Stays calm and aims directly at White’s center.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'Nf3',
+                                        note: 'Supports d4 and e5.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'O-O',
+                                            note: 'Prepares ...c5 to blow open White’s center.',
+                                            tag: 'mainline',
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'english-opening',
+    eco: 'A10',
+    name: 'English Opening',
+    category: 'flank',
+    color: 'w',
+    difficulty: 'Intermediate',
+    summary:
+      'A flexible, strategic flank opening starting with 1.c4: White controls d5 from the side and plays a Reversed Sicilian with an extra tempo.',
+    keyIdeas: [
+      'Control the d5 square using c4, Nc3, and a kingside fianchetto Bg2.',
+      'Expand on the queenside with Rb1 and b4-b5.',
+      'Avoid predictable symmetry by keeping central pawn breaks d3/d4 flexible.',
+    ],
+    trapsToKnow: [
+      'In the Reversed Sicilian (1.c4 e5), g3 + Bg2 dominates the long a8-h1 diagonal.',
+    ],
+    tree: [
+      {
+        san: 'c4',
+        note: 'English Opening! Fights for d5 from the flank.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'e5',
+            note: 'Reversed Sicilian: Black grabs space in the center.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'Nc3',
+                note: 'Increases control over d5 and e4.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'Nf6',
+                    note: 'Develops toward the center and prepares ...d5.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'Nf3',
+                        note: 'Pressures e5 and develops smoothly.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'Nc6',
+                            note: 'Four Knights English: defends e5 naturally.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'g3',
+                                note: 'Prepares the powerful fianchetto on g2.',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'd5',
+                                    note: 'Black strikes in the center.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'cxd5',
+                                        note: 'Trades a flank pawn for Black’s central pawn!',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'Nxd5',
+                                            note: 'Centralizes the knight.',
+                                            tag: 'mainline',
+                                            children: [
+                                              {
+                                                san: 'Bg2',
+                                                note: 'Unleashes the bishop down the long diagonal onto d5.',
+                                                tag: 'mainline',
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            san: 'c5',
+            note: 'Symmetrical English: fights directly for d4.',
+            tag: 'sideline',
+            children: [
+              {
+                san: 'Nc3',
+                note: 'Controls d5.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'Nc6',
+                    note: 'Symmetrical development.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'g3',
+                        note: 'Fianchettoes to pressure the long diagonal.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'g6',
+                            note: 'Mirrors the fianchetto.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'Bg2',
+                                note: 'Places the bishop on its strongest diagonal.',
+                                tag: 'mainline',
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  {
+    id: 'reti-opening',
+    eco: 'A04',
+    name: 'Réti Opening',
+    category: 'flank',
+    color: 'w',
+    difficulty: 'Intermediate',
+    summary:
+      'A classic hypermodern system starting with 1.Nf3 and 2.c4: White controls the center with pieces and fianchettoed bishops before committing central pawns.',
+    keyIdeas: [
+      'Attack Black’s d5 pawn from the flank with c4 and Bg2.',
+      'Stay flexible—transpose into Catalan, English, or King’s Indian Attack structures.',
+      'Use b3 + Bb2 or Qa4+ to undermine Black’s queenside.',
+    ],
+    trapsToKnow: [
+      'If Black grabs 2...dxc4, White recovers easily with 3.e3 and 4.Bxc4 or 3.Na3!',
+    ],
+    tree: [
+      {
+        san: 'Nf3',
+        note: 'Controls e5 and d4 without committing a center pawn.',
+        tag: 'mainline',
+        children: [
+          {
+            san: 'd5',
+            note: 'Black stakes a central claim.',
+            tag: 'mainline',
+            children: [
+              {
+                san: 'c4',
+                note: 'The Réti Gambit! Immediately undermines d5 from the flank.',
+                tag: 'mainline',
+                children: [
+                  {
+                    san: 'c6',
+                    note: 'Solid Slav-like defense of d5.',
+                    tag: 'mainline',
+                    children: [
+                      {
+                        san: 'b3',
+                        note: 'Double fianchetto plan: prepares Bb2 to dominate e5.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'Bf5',
+                            note: 'Develops the bishop outside the pawn chain.',
+                            tag: 'mainline',
+                            children: [
+                              {
+                                san: 'g3',
+                                note: 'Prepares Bg2 for total diagonal control.',
+                                tag: 'mainline',
+                                children: [
+                                  {
+                                    san: 'e6',
+                                    note: 'Solidifies the dark squares.',
+                                    tag: 'mainline',
+                                    children: [
+                                      {
+                                        san: 'Bg2',
+                                        note: 'Completes the hypermodern kingside setup.',
+                                        tag: 'mainline',
+                                        children: [
+                                          {
+                                            san: 'Nf6',
+                                            note: 'Develops naturally.',
+                                            tag: 'mainline',
+                                            children: [
+                                              {
+                                                san: 'O-O',
+                                                note: 'White’s king is safe and both bishops slice across the board.',
+                                                tag: 'mainline',
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    san: 'dxc4',
+                    note: 'Réti Accepted: Black gives up the center temporarily.',
+                    tag: 'sideline',
+                    children: [
+                      {
+                        san: 'e3',
+                        note: 'Prepares Bxc4 with a healthy central majority.',
+                        tag: 'mainline',
+                        children: [
+                          {
+                            san: 'b5',
+                            note: 'Over-ambitious! Trying to keep c4 backfires.',
+                            tag: 'trap',
+                            children: [
+                              {
+                                san: 'a4',
+                                note: 'Undermines Black’s queenside pawn chain immediately.',
+                                tag: 'refutation',
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 // Build an ECO position lookup table across all nodes so transpositions & custom lines still recognize openings

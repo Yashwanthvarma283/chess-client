@@ -52,8 +52,26 @@ import { CapturedPiecesPanel } from './components/CapturedPiecesPanel';
 import { AiCoachPanel } from './components/AiCoachPanel';
 import { CatalogListPage } from './components/CatalogListPage';
 import { MyRepertoire, type RepertoireStats } from './components/MyRepertoire';
+import { OpeningLessonStudio, type QuizSessionState } from './components/OpeningLessonStudio';
+import { GmAvatar } from './components/GmAvatar';
 import { PlayWithFriends } from './components/PlayWithFriends';
 import { GameReviewPanel } from './components/GameReviewPanel';
+import {
+  buildGmLevelIntroNarration,
+  buildGmQuizPromptNarration,
+  buildGmQuizResultNarration,
+  buildGmStepNarration,
+  getGmCoachById,
+} from './data/gmCoaches';
+import {
+  computeStars,
+  getCurriculumForLesson,
+  getOpeningCompletionSummary,
+  levelStorageKey,
+  loadCurriculumProgress,
+  saveCurriculumProgress,
+} from './data/openingCurriculum';
+import { gmVoiceEngine } from './utils/gmVoice';
 import {
   SettingsPage,
   getBotStrengthTier,
@@ -81,9 +99,12 @@ import { playChessSound, setSoundsEnabled } from './utils/sounds';
 import type {
   BoardAction,
   CoachMessage,
+  CurriculumProgressState,
   EngineLine,
   GameReviewResult,
+  GmCoachId,
   ImportedChessComGame,
+  LessonLevelNumber,
   OpeningLesson,
   PlayedMoveNode,
 } from './types/chess';
@@ -173,6 +194,32 @@ export default function App() {
   const [route, setRoute] = useState<PageRoute>(initialLoc.route);
   const [activeLesson, setActiveLesson] = useState<OpeningLesson | null>(initialLesson);
   const [showReviewPanel, setShowReviewPanel] = useState(false);
+
+  // Openings & Gambits GM Curriculum, Voice, Levels & Quiz state
+  const [curriculumProgress, setCurriculumProgress] = useState<CurriculumProgressState>(() =>
+    loadCurriculumProgress(),
+  );
+  const curriculumProgressRef = useRef<CurriculumProgressState>(curriculumProgress);
+  curriculumProgressRef.current = curriculumProgress;
+
+  const updateCurriculumProgress = useCallback(
+    (updater: (prev: CurriculumProgressState) => CurriculumProgressState) => {
+      setCurriculumProgress((prev) => {
+        const next = updater(prev);
+        curriculumProgressRef.current = next;
+        saveCurriculumProgress(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const [activeLevel, setActiveLevel] = useState<LessonLevelNumber>(1);
+  const activeLevelRef = useRef<LessonLevelNumber>(1);
+  activeLevelRef.current = activeLevel;
+
+  const [quizSession, setQuizSession] = useState<QuizSessionState | null>(null);
+  const [hintArrow, setHintArrow] = useState<BoardArrow | null>(null);
 
   const navigateTo = useCallback(
     (
@@ -341,10 +388,14 @@ export default function App() {
   const isBoardRoute = route === 'study-board' || route === 'vs-bot';
   const isSingleScreenRoute = isBoardRoute || route === 'board-editor';
 
-  // Ensure page stays at top and clear temporary explanation lines when switching routes
+  // Ensure page stays at top and clear temporary explanation lines / voice when switching routes
   useEffect(() => {
     window.scrollTo(0, 0);
     setExplainArrows([]);
+    setHintArrow(null);
+    if (route !== 'study-board') {
+      gmVoiceEngine.stop();
+    }
   }, [route]);
 
   useEffect(() => {
@@ -1063,6 +1114,26 @@ export default function App() {
         };
       });
 
+      setHintArrow(null);
+
+      // If studying a lesson level, sync GM voice narration & level completion
+      if (activeRoute === 'study-board' && lesson) {
+        const curr = getCurriculumForLesson(lesson);
+        const lvlObj = curr.levels[activeLevelRef.current - 1] ?? curr.levels[0];
+        const expectedStep = lvlObj.steps[baseMoves.length];
+        const matchesPrefix = baseMoves.every((m, idx) => lvlObj.steps[idx]?.san === m.san);
+        if (matchesPrefix && expectedStep && expectedStep.san === played.san) {
+          const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+          speakWithActiveGm(
+            buildGmStepNarration(gm, expectedStep, lesson, expectedStep.color === lesson.color)
+              .spokenText,
+          );
+          if (baseMoves.length + 1 >= lvlObj.steps.length) {
+            markLevelLessonCompleted(lesson.id, activeLevelRef.current, lvlObj.quiz.length);
+          }
+        }
+      }
+
       // Trigger bot/robot opponent move immediately without waiting for evaluation or AI
       const userColor = orientation === 'white' ? 'w' : 'b';
       if (
@@ -1072,7 +1143,28 @@ export default function App() {
         !probe.isGameOver() &&
         probe.turn() !== userColor
       ) {
-        if (bookLookup?.isOnBook && bookLookup.nextBookMoves.length > 0) {
+        const levelNextSan = (() => {
+          if (!lesson) return null;
+          const curr = getCurriculumForLesson(lesson);
+          const lvlObj = curr.levels[activeLevelRef.current - 1] ?? curr.levels[0];
+          const prefixMatches = nextMoves.every((m, idx) => lvlObj.steps[idx]?.san === m.san);
+          if (prefixMatches && lvlObj.steps[nextMoves.length]) {
+            return lvlObj.steps[nextMoves.length].san;
+          }
+          return null;
+        })();
+
+        if (levelNextSan) {
+          setTimeout(() => {
+            playMoveInWorkspace(levelNextSan, {
+              skipBotReply: true,
+              suppressAutoCoach: true,
+              explicitBaseMoves: nextMoves,
+              lessonOverride: lesson,
+              routeOverride: activeRoute,
+            });
+          }, 300);
+        } else if (bookLookup?.isOnBook && bookLookup.nextBookMoves.length > 0) {
           const opponentPick =
             bookLookup.nextBookMoves.find((n) => n.tag === 'mainline') ?? bookLookup.nextBookMoves[0];
           setTimeout(() => {
@@ -1171,18 +1263,445 @@ export default function App() {
   );
   playMoveRef.current = playMoveInWorkspace;
 
-  const openLessonOnBoard = (lesson: OpeningLesson) => {
+  const speakWithActiveGm = useCallback((text: string) => {
+    const prog = curriculumProgressRef.current;
+    const gm = getGmCoachById(prog.selectedGmId);
+    gmVoiceEngine.speak(text, gm, {
+      muted: !prog.voiceEnabled || !prog.autoNarrate,
+      rateMultiplier: prog.voiceRate,
+    });
+  }, []);
+
+  const buildNodesFromSanSequence = useCallback(
+    (lesson: OpeningLesson, sanList: string[]): PlayedMoveNode[] => {
+      const probe = new Chess();
+      const built: PlayedMoveNode[] = [];
+      for (let i = 0; i < sanList.length; i++) {
+        const fenBefore = probe.fen();
+        try {
+          const played = probe.move(sanList[i]);
+          if (!played) break;
+          const hist = built.map((m) => m.san).concat(played.san);
+          const book = lookupLessonProgress(lesson, hist);
+          built.push({
+            id: `lvl-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+            ply: i + 1,
+            moveNumber: Math.ceil((i + 1) / 2),
+            color: played.color,
+            san: played.san,
+            uci: `${played.from}${played.to}${played.promotion ?? ''}`,
+            from: played.from,
+            to: played.to,
+            fenBefore,
+            fenAfter: probe.fen(),
+            isBook: book.isOnBook,
+            stepNote: book.currentNote,
+          });
+        } catch {
+          break;
+        }
+      }
+      return built;
+    },
+    [],
+  );
+
+  const markLevelLessonCompleted = useCallback(
+    (lessonId: string, levelNum: LessonLevelNumber, quizTotal: number) => {
+      updateCurriculumProgress((prev) => {
+        const key = levelStorageKey(lessonId, levelNum);
+        const existing = prev.levels[key];
+        const firstTime = !existing?.lessonCompleted;
+        return {
+          ...prev,
+          xp: firstTime ? prev.xp + 15 : prev.xp,
+          levels: {
+            ...prev.levels,
+            [key]: {
+              lessonCompleted: true,
+              quizCompleted: existing?.quizCompleted ?? false,
+              bestQuizScore: existing?.bestQuizScore ?? 0,
+              quizTotal: existing?.quizTotal ?? quizTotal,
+              stars: existing?.stars ?? 0,
+              updatedAt: Date.now(),
+            },
+          },
+        };
+      });
+    },
+    [updateCurriculumProgress],
+  );
+
+  const loadLevelOnBoard = useCallback(
+    (lesson: OpeningLesson, levelNum: LessonLevelNumber, opts?: { speakIntro?: boolean }) => {
+      const curriculum = getCurriculumForLesson(lesson);
+      const levelObj = curriculum.levels[levelNum - 1] ?? curriculum.levels[0];
+
+      setActiveLevel(levelNum);
+      activeLevelRef.current = levelNum;
+      setQuizSession(null);
+      setHintArrow(null);
+      setExplainArrows([]);
+      setGameReview(null);
+      setOrientation(lesson.color === 'w' ? 'white' : 'black');
+
+      let initialPly = levelObj.focusStartPly;
+      if (levelObj.drillMode && lesson.color === 'b' && initialPly === 0 && levelObj.steps.length > 0) {
+        initialPly = 1;
+      }
+      const initialNodes = buildNodesFromSanSequence(
+        lesson,
+        levelObj.steps.slice(0, initialPly).map((s) => s.san),
+      );
+      movesRef.current = initialNodes;
+      viewPlyRef.current = initialNodes.length;
+      setMoves(initialNodes);
+      setViewPly(initialNodes.length);
+
+      if (opts?.speakIntro !== false) {
+        const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+        const introText = buildGmLevelIntroNarration(gm, lesson, levelNum, levelObj.title);
+        speakWithActiveGm(introText);
+      }
+    },
+    [buildNodesFromSanSequence, speakWithActiveGm],
+  );
+
+  const handleLessonStepForward = useCallback(() => {
+    if (!activeLesson || quizSession?.active) return;
+    const curriculum = getCurriculumForLesson(activeLesson);
+    const levelObj = curriculum.levels[activeLevelRef.current - 1] ?? curriculum.levels[0];
+    const currentVisible = movesRef.current.slice(0, viewPlyRef.current);
+
+    let matched = 0;
+    for (let i = 0; i < currentVisible.length && i < levelObj.steps.length; i++) {
+      if (currentVisible[i].san === levelObj.steps[i].san) matched++;
+      else break;
+    }
+
+    if (matched >= levelObj.steps.length) return;
+
+    const step = levelObj.steps[matched];
+    const nextNodes = buildNodesFromSanSequence(
+      activeLesson,
+      levelObj.steps.slice(0, matched + 1).map((s) => s.san),
+    );
+    movesRef.current = nextNodes;
+    viewPlyRef.current = nextNodes.length;
+    setMoves(nextNodes);
+    setViewPly(nextNodes.length);
+    setHintArrow(null);
+    setExplainArrows([]);
+
+    if (step.san.includes('+') || step.san.includes('#')) playChessSound('check');
+    else if (step.san.includes('x')) playChessSound('capture');
+    else if (step.san.startsWith('O-O')) playChessSound('castle');
+    else playChessSound('move');
+
+    const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+    const nar = buildGmStepNarration(gm, step, activeLesson, step.color === activeLesson.color);
+    speakWithActiveGm(nar.spokenText);
+
+    if (matched + 1 >= levelObj.steps.length) {
+      markLevelLessonCompleted(activeLesson.id, activeLevelRef.current, levelObj.quiz.length);
+    }
+  }, [activeLesson, buildNodesFromSanSequence, markLevelLessonCompleted, quizSession?.active, speakWithActiveGm]);
+
+  const handleLessonStepBackward = useCallback(() => {
+    if (!activeLesson || quizSession?.active) return;
+    const nextPly = Math.max(0, viewPlyRef.current - 1);
+    viewPlyRef.current = nextPly;
+    setViewPly(nextPly);
+    setHintArrow(null);
+    setExplainArrows([]);
+
+    const curriculum = getCurriculumForLesson(activeLesson);
+    const levelObj = curriculum.levels[activeLevelRef.current - 1] ?? curriculum.levels[0];
+    if (nextPly > 0 && nextPly <= levelObj.steps.length) {
+      const step = levelObj.steps[nextPly - 1];
+      const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+      speakWithActiveGm(
+        buildGmStepNarration(gm, step, activeLesson, step.color === activeLesson.color).spokenText,
+      );
+    }
+  }, [activeLesson, quizSession?.active, speakWithActiveGm]);
+
+  const handleJumpToLessonPly = useCallback(
+    (ply: number) => {
+      if (!activeLesson || quizSession?.active) return;
+      const curriculum = getCurriculumForLesson(activeLesson);
+      const levelObj = curriculum.levels[activeLevelRef.current - 1] ?? curriculum.levels[0];
+      const clamped = Math.max(0, Math.min(levelObj.steps.length, ply));
+      const nextNodes = buildNodesFromSanSequence(
+        activeLesson,
+        levelObj.steps.slice(0, clamped).map((s) => s.san),
+      );
+      movesRef.current = nextNodes;
+      viewPlyRef.current = nextNodes.length;
+      setMoves(nextNodes);
+      setViewPly(nextNodes.length);
+      setHintArrow(null);
+      setExplainArrows([]);
+
+      if (clamped > 0) {
+        const step = levelObj.steps[clamped - 1];
+        if (step.san.includes('x')) playChessSound('capture');
+        else playChessSound('move');
+        const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+        speakWithActiveGm(
+          buildGmStepNarration(gm, step, activeLesson, step.color === activeLesson.color).spokenText,
+        );
+        if (clamped >= levelObj.steps.length) {
+          markLevelLessonCompleted(activeLesson.id, activeLevelRef.current, levelObj.quiz.length);
+        }
+      }
+    },
+    [activeLesson, buildNodesFromSanSequence, markLevelLessonCompleted, quizSession?.active, speakWithActiveGm],
+  );
+
+  const handleRequestHintArrow = useCallback(() => {
+    if (!activeLesson || quizSession?.active) return;
+    const curriculum = getCurriculumForLesson(activeLesson);
+    const levelObj = curriculum.levels[activeLevelRef.current - 1] ?? curriculum.levels[0];
+    const currentVisible = movesRef.current.slice(0, viewPlyRef.current);
+    let matched = 0;
+    for (let i = 0; i < currentVisible.length && i < levelObj.steps.length; i++) {
+      if (currentVisible[i].san === levelObj.steps[i].san) matched++;
+      else break;
+    }
+    const next = levelObj.steps[matched];
+    if (next) {
+      setHintArrow({ from: next.from, to: next.to, color: 'rgba(240, 193, 92, 0.92)' });
+    }
+  }, [activeLesson, quizSession?.active]);
+
+  const handleStartQuiz = useCallback(
+    (levelNum: LessonLevelNumber) => {
+      if (!activeLesson) return;
+      const curriculum = getCurriculumForLesson(activeLesson);
+      const levelObj = curriculum.levels[levelNum - 1] ?? curriculum.levels[0];
+      setActiveLevel(levelNum);
+      activeLevelRef.current = levelNum;
+      setHintArrow(null);
+      setExplainArrows([]);
+
+      const session: QuizSessionState = {
+        active: true,
+        levelNumber: levelNum,
+        challenges: levelObj.quiz,
+        index: 0,
+        status: 'asking',
+        selectedOptionIndex: null,
+        attemptedWrongOnCurrent: false,
+        cleanSolves: 0,
+        showHintArrow: false,
+        finished: false,
+        earnedStars: 0,
+        earnedXp: 0,
+      };
+      setQuizSession(session);
+
+      const first = levelObj.quiz[0];
+      if (first) {
+        const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+        speakWithActiveGm(buildGmQuizPromptNarration(gm, first, 0, levelObj.quiz.length));
+      }
+    },
+    [activeLesson, speakWithActiveGm],
+  );
+
+  const finalizeQuizIfNeeded = useCallback(
+    (nextState: QuizSessionState): QuizSessionState => {
+      if (!activeLesson) return nextState;
+      const stars = computeStars(nextState.cleanSolves, nextState.challenges.length);
+      const xpGain = stars * 25 + 20;
+      const key = levelStorageKey(activeLesson.id, nextState.levelNumber);
+
+      updateCurriculumProgress((prev) => {
+        const existing = prev.levels[key];
+        const prevStars = existing?.stars ?? 0;
+        const nextLevels = {
+          ...prev.levels,
+          [key]: {
+            lessonCompleted: true,
+            quizCompleted: true,
+            bestQuizScore: Math.max(existing?.bestQuizScore ?? 0, nextState.cleanSolves),
+            quizTotal: nextState.challenges.length,
+            stars: Math.max(prevStars, stars) as 0 | 1 | 2 | 3,
+            updatedAt: Date.now(),
+          },
+        };
+        return {
+          ...prev,
+          xp: prev.xp + (existing?.quizCompleted ? (stars > prevStars ? 20 : 5) : xpGain),
+          levels: nextLevels,
+        };
+      });
+
+      if (stars >= 2) {
+        saveStats((prev) => ({
+          ...prev,
+          masteredIds:
+            nextState.levelNumber >= 2 && !prev.masteredIds.includes(activeLesson.id)
+              ? [...prev.masteredIds, activeLesson.id]
+              : prev.masteredIds,
+          lineAccuracy: {
+            ...prev.lineAccuracy,
+            [activeLesson.id]: Math.max(
+              prev.lineAccuracy[activeLesson.id] ?? 0,
+              Math.round((nextState.cleanSolves / Math.max(1, nextState.challenges.length)) * 100),
+            ),
+          },
+        }));
+      }
+
+      speakWithActiveGm(
+        `Level ${nextState.levelNumber} quiz complete! You scored ${nextState.cleanSolves} out of ${nextState.challenges.length} and earned ${stars} stars.`,
+      );
+
+      return {
+        ...nextState,
+        finished: true,
+        earnedStars: stars,
+        earnedXp: xpGain,
+      };
+    },
+    [activeLesson, saveStats, speakWithActiveGm, updateCurriculumProgress],
+  );
+
+  const handleQuizBoardMove = useCallback(
+    (from: string, to: string, promotion?: string): boolean => {
+      if (!quizSession || !quizSession.active || quizSession.finished) return false;
+      const challenge = quizSession.challenges[quizSession.index];
+      if (!challenge || challenge.kind !== 'play-move' || quizSession.status === 'correct') {
+        return false;
+      }
+
+      const probe = new Chess(challenge.fen);
+      let played = null;
+      try {
+        played = probe.move({ from, to, promotion: promotion ?? 'q' });
+      } catch {
+        played = null;
+      }
+      if (!played) return false;
+
+      const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+      const accepted = [challenge.expectedSan, ...(challenge.acceptableSans ?? [])];
+      if (accepted.includes(played.san)) {
+        if (played.san.includes('+') || played.san.includes('#')) playChessSound('check');
+        else if (played.san.includes('x')) playChessSound('capture');
+        else playChessSound('move');
+
+        const nextClean = quizSession.cleanSolves + (quizSession.attemptedWrongOnCurrent ? 0 : 1);
+        setQuizSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'correct',
+                cleanSolves: nextClean,
+              }
+            : prev,
+        );
+        speakWithActiveGm(buildGmQuizResultNarration(gm, true, challenge.successExplanation));
+        return true;
+      }
+
+      playChessSound('blunder');
+      setQuizSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'wrong',
+              attemptedWrongOnCurrent: true,
+            }
+          : prev,
+      );
+      speakWithActiveGm(buildGmQuizResultNarration(gm, false, challenge.wrongExplanation));
+      return false;
+    },
+    [quizSession, speakWithActiveGm],
+  );
+
+  const handleAnswerChoiceQuiz = useCallback(
+    (optionIdx: number) => {
+      if (!quizSession || !quizSession.active || quizSession.finished) return;
+      const challenge = quizSession.challenges[quizSession.index];
+      if (!challenge || challenge.kind !== 'choice' || quizSession.status === 'correct') return;
+
+      const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+      if (optionIdx === challenge.correctIndex) {
+        playChessSound('move');
+        const nextClean = quizSession.cleanSolves + (quizSession.attemptedWrongOnCurrent ? 0 : 1);
+        setQuizSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'correct',
+                selectedOptionIndex: optionIdx,
+                cleanSolves: nextClean,
+              }
+            : prev,
+        );
+        speakWithActiveGm(buildGmQuizResultNarration(gm, true, challenge.successExplanation));
+      } else {
+        playChessSound('blunder');
+        setQuizSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'wrong',
+                selectedOptionIndex: optionIdx,
+                attemptedWrongOnCurrent: true,
+              }
+            : prev,
+        );
+        speakWithActiveGm(buildGmQuizResultNarration(gm, false, challenge.wrongExplanation));
+      }
+    },
+    [quizSession, speakWithActiveGm],
+  );
+
+  const handleNextQuizQuestion = useCallback(() => {
+    if (!quizSession) return;
+    const nextIdx = quizSession.index + 1;
+    if (nextIdx >= quizSession.challenges.length) {
+      setQuizSession((prev) => (prev ? finalizeQuizIfNeeded(prev) : prev));
+      return;
+    }
+
+    const nextChallenge = quizSession.challenges[nextIdx];
+    setQuizSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            index: nextIdx,
+            status: 'asking',
+            selectedOptionIndex: null,
+            attemptedWrongOnCurrent: false,
+            showHintArrow: false,
+          }
+        : prev,
+    );
+    if (nextChallenge) {
+      const gm = getGmCoachById(curriculumProgressRef.current.selectedGmId);
+      speakWithActiveGm(
+        buildGmQuizPromptNarration(gm, nextChallenge, nextIdx, quizSession.challenges.length),
+      );
+    }
+  }, [finalizeQuizIfNeeded, quizSession, speakWithActiveGm]);
+
+  const openLessonOnBoard = (lesson: OpeningLesson, requestedLevel?: LessonLevelNumber) => {
     setActiveLesson(lesson);
     setShowReviewPanel(false);
     navigateTo('study-board', { lessonId: lesson.id });
-    setExplainArrows([]);
-    movesRef.current = [];
-    viewPlyRef.current = 0;
-    setMoves([]);
-    setViewPly(0);
-    setGameReview(null);
-    setOrientation(lesson.color === 'w' ? 'white' : 'black');
     saveStats((prev) => ({ ...prev, sessionsCount: prev.sessionsCount + 1 }));
+
+    const sum = getOpeningCompletionSummary(curriculumProgressRef.current, lesson.id);
+    const defaultLevel =
+      requestedLevel ??
+      ([1, 2, 3, 4] as LessonLevelNumber[]).find((lvl) => !sum.levelRecords[lvl]?.quizCompleted) ??
+      1;
 
     setCoachMessages([
       {
@@ -1190,23 +1709,12 @@ export default function App() {
         role: 'assistant',
         content: `VERDICT: ${lesson.name} (${lesson.eco}) — ${lesson.color === 'w' ? 'Play as White' : 'Play as Black'}.\nIDEA: ${lesson.summary}\nWATCH: ${lesson.trapsToKnow[0] || lesson.keyIdeas[0] || 'Keep king safety and central control in mind.'}\nNEXT: ${
           lesson.tree[0]?.san ?? 'e4'
-        } — start the line on the board or play your own move.`,
+        } — ask me any question or test variations on the board.`,
         timestamp: Date.now(),
       },
     ]);
 
-    if (settings.robotAutoMove && lesson.color === 'b' && lesson.tree.length > 0) {
-      const firstWhite = lesson.tree.find((n) => n.tag === 'mainline') ?? lesson.tree[0];
-      setTimeout(() => {
-        playMoveInWorkspace(firstWhite.san, {
-          skipBotReply: true,
-          suppressAutoCoach: true,
-          explicitBaseMoves: [],
-          lessonOverride: lesson,
-          routeOverride: 'study-board',
-        });
-      }, 280);
-    }
+    loadLevelOnBoard(lesson, defaultLevel, { speakIntro: true });
   };
 
   const resetBoard = () => {
@@ -1412,7 +1920,38 @@ export default function App() {
     });
   };
 
+  const isQuizBoardActive = Boolean(
+    route === 'study-board' &&
+      activeLesson &&
+      !showReviewPanel &&
+      quizSession?.active &&
+      !quizSession.finished,
+  );
+  const activeQuizChallenge = isQuizBoardActive
+    ? quizSession!.challenges[quizSession!.index] ?? null
+    : null;
+
   const boardArrows = useMemo<BoardArrow[]>(() => {
+    if (isQuizBoardActive && activeQuizChallenge) {
+      if (
+        activeQuizChallenge.kind === 'play-move' &&
+        (quizSession?.status === 'correct' || quizSession?.showHintArrow)
+      ) {
+        return [
+          {
+            from: activeQuizChallenge.fromSquare,
+            to: activeQuizChallenge.toSquare,
+            color:
+              quizSession?.status === 'correct'
+                ? 'rgba(129, 182, 76, 0.92)'
+                : 'rgba(240, 193, 92, 0.9)',
+          },
+        ];
+      }
+      return [];
+    }
+
+    if (hintArrow) return [hintArrow];
     if (explainArrows.length > 0) return explainArrows;
     if (!settings.showBestArrow) return [];
     const arrows: BoardArrow[] = [];
@@ -1432,7 +1971,7 @@ export default function App() {
           arrows.push({
             from: m.from,
             to: m.to,
-            color: 'rgba(217, 130, 43, 0.8)',
+            color: 'rgba(240, 193, 92, 0.82)',
           });
         }
       } catch {
@@ -1440,7 +1979,18 @@ export default function App() {
       }
     }
     return arrows;
-  }, [currentFen, engineLines, lessonProgress, settings.showBestArrow]);
+  }, [
+    activeQuizChallenge,
+    currentFen,
+    engineLines,
+    explainArrows,
+    hintArrow,
+    isQuizBoardActive,
+    lessonProgress,
+    quizSession?.showHintArrow,
+    quizSession?.status,
+    settings.showBestArrow,
+  ]);
 
   const isGambitLesson = activeLesson?.category === 'gambit';
   const currentTitle = activeLesson
@@ -1480,20 +2030,158 @@ export default function App() {
     }
   };
 
+  const activeGmCoach = getGmCoachById(curriculumProgress.selectedGmId);
+
+  const handleSelectGmCoach = useCallback(
+    (gmId: GmCoachId) => {
+      updateCurriculumProgress((prev) => ({ ...prev, selectedGmId: gmId }));
+      const nextGm = getGmCoachById(gmId);
+      if (curriculumProgressRef.current.voiceEnabled) {
+        gmVoiceEngine.speak(
+          `${nextGm.name} ready. ${nextGm.tagline}`,
+          nextGm,
+          { muted: false, rateMultiplier: curriculumProgressRef.current.voiceRate },
+        );
+      }
+    },
+    [updateCurriculumProgress],
+  );
+
   return (
     <div
-      className={`min-h-screen flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] ${
+      className={`min-h-screen flex bg-[var(--bg-surface)] text-[var(--text-primary)] ${
         isSingleScreenRoute ? 'lg:h-screen lg:overflow-hidden' : ''
       }`}
     >
-      {/* Compact Top Bar with 3-Lines Menu Slider Trigger */}
+      {/* Persistent Chess.com-style Desktop Left Navigation Rail */}
+      <aside
+        aria-label="Primary sidebar"
+        className="hidden lg:flex lg:flex-col w-60 shrink-0 bg-[var(--bg-container-lowest)] border-r border-[var(--border-subtle)] p-3.5 justify-between gap-4 z-30"
+      >
+        <div className="flex flex-col gap-4 min-h-0">
+          <button
+            type="button"
+            onClick={() => handleNavClick('openings-list')}
+            className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left hover:bg-[var(--bg-container-low)] transition"
+          >
+            <div className="w-9 h-9 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-on-primary)] flex items-center justify-center shadow-sm shrink-0">
+              <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current" aria-hidden="true">
+                <path d="M19 22H5v-2h14v2M17.16 8.26A4.96 4.96 0 0 0 19 4.5C19 3.12 17.88 2 16.5 2c-.78 0-1.5.36-1.97.96L12.5 5.2 9.2 4.5C7.17 4.07 5.2 5.62 5.2 7.7c0 1.4.93 2.63 2.26 3.01l2.04.58-3.03 5.25C6.16 17.07 6.54 17.75 7.15 17.75H17.5c.6 0 1.07-.52.99-1.12l-.68-5.15c-.12-.89-.15-2.28-.65-3.22Z" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <div className="font-headline text-base font-extrabold tracking-tight text-[var(--text-primary)] leading-none">
+                GambitAI
+              </div>
+              <div className="text-[11px] font-semibold text-[var(--accent-primary)] mt-1">
+                Chess Academy
+              </div>
+            </div>
+          </button>
+
+          <nav className="flex flex-col gap-1 overflow-y-auto">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                route === item.route ||
+                (route === 'study-board' &&
+                  ((isGambitLesson && item.route === 'gambits-list') ||
+                    (!isGambitLesson && item.route === 'openings-list')));
+
+              return (
+                <button
+                  key={item.route}
+                  type="button"
+                  onClick={() => handleNavClick(item.route)}
+                  className={`relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-left text-sm font-semibold transition ${
+                    isActive
+                      ? 'bg-[var(--bg-container-high)] text-[var(--text-primary)] shadow-sm'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-container-low)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-2 bottom-2 w-1 rounded-r bg-[var(--accent-primary)]"
+                    />
+                  )}
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      isActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex flex-col gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
+          {/* Active GM Coach Rail Card */}
+          <div className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-container-low)] p-2">
+            <GmAvatar gmId={activeGmCoach.id} size="sm" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Active GM Coach
+              </div>
+              <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                {activeGmCoach.name}
+              </div>
+            </div>
+            <span className="font-mono text-[11px] font-bold text-[var(--accent-secondary)] tabular-nums">
+              {curriculumProgress.xp}XP
+            </span>
+          </div>
+
+          {user ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick('settings')}
+              className="w-full flex items-center gap-2.5 rounded-lg bg-[var(--bg-container)] border border-[var(--border-subtle)] p-2 text-left hover:border-[var(--accent-primary)] transition"
+            >
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name}
+                  className="h-8 w-8 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <div className="h-8 w-8 rounded-full bg-[var(--bg-container-highest)] flex items-center justify-center text-[var(--accent-primary)] shrink-0">
+                  <UserIcon className="h-4 w-4" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                  {user.name}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                  {user.chesscom ? `@${user.chesscom.username}` : user.email}
+                </div>
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthModal('login')}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-on-primary)] py-2 text-xs font-bold hover:opacity-95 transition"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>Sign In / Google</span>
+            </button>
+          )}
+        </div>
+      </aside>
+
+      <div className="flex-1 min-w-0 flex flex-col min-h-0">
+      {/* Compact Top Bar */}
       <header className="h-12 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-container-low)] px-3 md:px-5 flex items-center justify-between gap-3 z-30">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label="Open navigation menu"
-            className="inline-flex items-center justify-center w-9 h-9 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition"
+            className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-[var(--bg-container)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -1636,11 +2324,13 @@ export default function App() {
       >
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded bg-[var(--accent-primary)] text-[var(--accent-on-primary)] flex items-center justify-center font-bold">
-              ♞
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-on-primary)] flex items-center justify-center">
+              <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                <path d="M19 22H5v-2h14v2M17.16 8.26A4.96 4.96 0 0 0 19 4.5C19 3.12 17.88 2 16.5 2c-.78 0-1.5.36-1.97.96L12.5 5.2 9.2 4.5C7.17 4.07 5.2 5.62 5.2 7.7c0 1.4.93 2.63 2.26 3.01l2.04.58-3.03 5.25C6.16 17.07 6.54 17.75 7.15 17.75H17.5c.6 0 1.07-.52.99-1.12l-.68-5.15c-.12-.89-.15-2.28-.65-3.22Z" />
+              </svg>
             </div>
-            <span className="font-headline text-lg font-bold text-[var(--text-primary)]">
-              Gambit
+            <span className="font-headline text-lg font-extrabold text-[var(--text-primary)]">
+              GambitAI
             </span>
           </div>
           <button
@@ -1730,17 +2420,28 @@ export default function App() {
         }`}
       >
         {route === 'openings-list' && (
-          <CatalogListPage kind="openings" onSelect={openLessonOnBoard} />
+          <CatalogListPage
+            kind="openings"
+            progress={curriculumProgress}
+            onSelectGm={handleSelectGmCoach}
+            onSelect={openLessonOnBoard}
+          />
         )}
 
         {route === 'gambits-list' && (
-          <CatalogListPage kind="gambits" onSelect={openLessonOnBoard} />
+          <CatalogListPage
+            kind="gambits"
+            progress={curriculumProgress}
+            onSelectGm={handleSelectGmCoach}
+            onSelect={openLessonOnBoard}
+          />
         )}
 
         {route === 'repertoire' && (
           <MyRepertoire
             stats={repertoireStats}
-            onPracticeLesson={(lesson) => openLessonOnBoard(lesson)}
+            curriculumProgress={curriculumProgress}
+            onPracticeLesson={(lesson, lvl) => openLessonOnBoard(lesson, lvl)}
           />
         )}
 
@@ -1827,7 +2528,7 @@ export default function App() {
                     ))}
 
                   <span className="font-mono text-xs font-semibold tabular-nums px-2 py-0.5 rounded bg-[var(--bg-container-high)] text-[var(--text-primary)] border border-[var(--border-subtle)]">
-                    {evalDisplay}
+                    {isQuizBoardActive ? 'QUIZ' : evalDisplay}
                   </span>
                 </div>
               </div>
@@ -1836,41 +2537,60 @@ export default function App() {
               <div className="flex-1 min-h-0 flex items-center justify-center gap-2">
                 <div className="h-full max-h-[540px] py-0.5">
                   <EvalBar
-                    winPercentWhite={winPercentWhite}
-                    evalDisplay={evalDisplay}
-                    flipped={orientation === 'black'}
-                    isEvaluating={isEngineBusy || isBotThinking}
+                    winPercentWhite={isQuizBoardActive ? 50 : winPercentWhite}
+                    evalDisplay={isQuizBoardActive ? '?' : evalDisplay}
+                    flipped={(activeQuizChallenge ? activeQuizChallenge.orientation : orientation) === 'black'}
+                    isEvaluating={isQuizBoardActive ? false : isEngineBusy || isBotThinking}
                   />
                 </div>
                 <div className="flex-1 max-w-[540px]">
                   <ChessWorkspaceBoard
-                    fen={currentFen}
-                    orientation={orientation}
+                    fen={activeQuizChallenge ? activeQuizChallenge.fen : currentFen}
+                    orientation={activeQuizChallenge ? activeQuizChallenge.orientation : orientation}
                     boardTheme={settings.boardTheme}
                     interactive={
-                      route === 'vs-bot' ? !isBotThinking && currentTurn !== botColor : true
+                      isQuizBoardActive
+                        ? activeQuizChallenge?.kind === 'play-move' && quizSession?.status !== 'correct'
+                        : route === 'vs-bot'
+                          ? !isBotThinking && currentTurn !== botColor
+                          : true
                     }
                     allowedTurn={
-                      route === 'vs-bot' ? (botColor === 'b' ? 'w' : 'b') : 'both'
+                      isQuizBoardActive && activeQuizChallenge
+                        ? new Chess(activeQuizChallenge.fen).turn()
+                        : route === 'vs-bot'
+                          ? botColor === 'b'
+                            ? 'w'
+                            : 'b'
+                          : 'both'
                     }
                     lastMove={
-                      lastVisibleMove
-                        ? {
-                            from: lastVisibleMove.from,
-                            to: lastVisibleMove.to,
-                            classification: lastVisibleMove.evaluation?.classification,
-                          }
-                        : null
+                      isQuizBoardActive
+                        ? null
+                        : lastVisibleMove
+                          ? {
+                              from: lastVisibleMove.from,
+                              to: lastVisibleMove.to,
+                              classification: lastVisibleMove.evaluation?.classification,
+                            }
+                          : null
                     }
                     arrows={boardArrows}
                     onMove={(from, to, promotion) => {
+                      if (isQuizBoardActive) {
+                        return handleQuizBoardMove(from, to, promotion);
+                      }
                       setExplainArrows([]);
+                      setHintArrow(null);
                       return playMoveInWorkspace({ from, to, promotion });
                     }}
                   />
                 </div>
                 <div className="h-full max-h-[540px] py-0.5">
-                  <CapturedPiecesPanel fen={currentFen} orientation={orientation} />
+                  <CapturedPiecesPanel
+                    fen={activeQuizChallenge ? activeQuizChallenge.fen : currentFen}
+                    orientation={activeQuizChallenge ? activeQuizChallenge.orientation : orientation}
+                  />
                 </div>
               </div>
 
@@ -2087,6 +2807,67 @@ export default function App() {
                     }}
                   />
                 </div>
+              ) : route === 'study-board' && activeLesson ? (
+                <div className="flex-1 min-h-0">
+                  <OpeningLessonStudio
+                    lesson={activeLesson}
+                    progress={curriculumProgress}
+                    activeLevel={activeLevel}
+                    currentStepCount={viewPly}
+                    currentMovesSan={visibleMoves.map((m) => m.san)}
+                    quizSession={quizSession}
+                    onSelectGm={handleSelectGmCoach}
+                    onUpdateVoiceSettings={(patch) => {
+                      updateCurriculumProgress((prev) => ({ ...prev, ...patch }));
+                    }}
+                    onSelectLevel={(lvl) => loadLevelOnBoard(activeLesson, lvl, { speakIntro: true })}
+                    onStepForward={handleLessonStepForward}
+                    onStepBackward={handleLessonStepBackward}
+                    onJumpToPly={handleJumpToLessonPly}
+                    onReplayLevel={() => loadLevelOnBoard(activeLesson, activeLevel, { speakIntro: true })}
+                    onRequestHintArrow={handleRequestHintArrow}
+                    onStartQuiz={handleStartQuiz}
+                    onExitQuiz={() => {
+                      setQuizSession(null);
+                      gmVoiceEngine.stop();
+                    }}
+                    onAnswerChoiceQuiz={handleAnswerChoiceQuiz}
+                    onNextQuizQuestion={handleNextQuizQuestion}
+                    onToggleQuizHint={() =>
+                      setQuizSession((prev) =>
+                        prev ? { ...prev, showHintArrow: !prev.showHintArrow } : prev,
+                      )
+                    }
+                    onPlayBranchMoves={(pathSan) => {
+                      const nodes = buildNodesFromSanSequence(activeLesson, pathSan);
+                      movesRef.current = nodes;
+                      viewPlyRef.current = nodes.length;
+                      setMoves(nodes);
+                      setViewPly(nodes.length);
+                      setHintArrow(null);
+                      setExplainArrows([]);
+                      const lastNode = nodes[nodes.length - 1];
+                      if (lastNode?.stepNote) {
+                        speakWithActiveGm(`${lastNode.san}. ${lastNode.stepNote}`);
+                      }
+                    }}
+                    coachMessages={coachMessages}
+                    isCoachStreaming={isCoachStreaming}
+                    onSendCoachMessage={(text) => runCoachPrompt(text)}
+                    onStopCoachStream={() => {
+                      coachAbortRef.current?.abort();
+                      setIsCoachStreaming(false);
+                    }}
+                    onPlaySuggestedMove={(uciOrSan) => {
+                      setExplainArrows([]);
+                      playMoveInWorkspace(uciOrSan);
+                    }}
+                    lastEvaluation={lastVisibleMove?.evaluation ?? null}
+                    engineLines={engineLines}
+                    isEngineBusy={isEngineBusy}
+                    isOnBook={lessonProgress?.isOnBook}
+                  />
+                </div>
               ) : (
                 <div className="flex-1 min-h-0">
                   <AiCoachPanel
@@ -2124,6 +2905,7 @@ export default function App() {
           </div>
         )}
       </main>
+      </div>
       <AuthModal />
     </div>
   );

@@ -5,55 +5,95 @@
 @layer base {
   :root {
     color-scheme: light;
-    --bg-surface: #F8FBF0;
-    --bg-container-lowest: #FFFFFF;
-    --bg-container-low: #F2F5EA;
-    --bg-container: #ECEFE5;
-    --bg-container-high: #E6E9DF;
-    --bg-container-highest: #E1E4D9;
-    --text-primary: #191D16;
-    --text-secondary: #41493C;
-    --text-muted: #727A6B;
-    --border-subtle: #C1C9B9;
-    --accent-primary: #2F681D;
+    --bg-surface: #F3F0E8;
+    --bg-container-lowest: #E6E1D6;
+    --bg-container-low: #ECE8DE;
+    --bg-container: #FFFFFF;
+    --bg-container-high: #F7F4EC;
+    --bg-container-highest: #EAE5D9;
+    --text-primary: #22201C;
+    --text-secondary: #534F47;
+    --text-muted: #7C776D;
+    --border-subtle: #D8D2C5;
+    --accent-primary: #5D8C2F;
+    --accent-primary-hover: #4F7827;
     --accent-on-primary: #FFFFFF;
-    --accent-secondary: #8F4E00;
-    --accent-secondary-container: #FEA047;
-    --accent-on-secondary-container: #6D3A00;
+    --accent-secondary: #B97318;
+    --accent-secondary-container: #FBE9C8;
+    --accent-on-secondary-container: #7C4B0A;
+    --board-shadow: 0 14px 32px -12px rgba(34, 32, 28, 0.22);
+    --card-shadow: 0 6px 20px -10px rgba(34, 32, 28, 0.14);
   }
 
   .dark {
     color-scheme: dark;
-    --bg-surface: #11140F;
-    --bg-container-lowest: #0C0F0A;
-    --bg-container-low: #191D16;
-    --bg-container: #1D211A;
-    --bg-container-high: #272B24;
-    --bg-container-highest: #32362F;
-    --text-primary: #E1E4D9;
-    --text-secondary: #C1C9B9;
-    --text-muted: #8B9384;
-    --border-subtle: #41493C;
-    --accent-primary: #97D77E;
-    --accent-on-primary: #093900;
-    --accent-secondary: #FFB77A;
-    --accent-secondary-container: #AC5E00;
-    --accent-on-secondary-container: #FFF7F3;
+    --bg-surface: #302E2B;
+    --bg-container-lowest: #1E1D1A;
+    --bg-container-low: #262522;
+    --bg-container: #2B2926;
+    --bg-container-high: #373430;
+    --bg-container-highest: #44403B;
+    --text-primary: #F6F4EE;
+    --text-secondary: #C6C2B8;
+    --text-muted: #938E84;
+    --border-subtle: #423E39;
+    --accent-primary: #81B64C;
+    --accent-primary-hover: #96C961;
+    --accent-on-primary: #FFFFFF;
+    --accent-secondary: #F0C15C;
+    --accent-secondary-container: #4E3B18;
+    --accent-on-secondary-container: #F7D78B;
+    --board-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.65);
+    --card-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.55);
   }
 
   body {
-    font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Figtree', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--bg-surface);
     color: var(--text-primary);
+    caret-color: var(--accent-primary);
   }
 
   h1, h2, h3, .font-headline {
-    font-family: 'Red Hat Text', sans-serif;
+    font-family: 'Red Hat Display', 'Figtree', sans-serif;
   }
 
   code, pre, .font-mono {
-    font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
+
+  ::selection {
+    background-color: rgba(129, 182, 76, 0.3);
+    color: var(--text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes voiceBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-voice-bar-1 {
+  animation: voiceBar 0.72s ease-in-out infinite;
+}
+.animate-voice-bar-2 {
+  animation: voiceBar 0.72s ease-in-out 0.16s infinite;
+}
+.animate-voice-bar-3 {
+  animation: voiceBar 0.72s ease-in-out 0.32s infinite;
 }
 
 ::-webkit-scrollbar {
@@ -66,4 +106,7 @@
 ::-webkit-scrollbar-thumb {
   background: var(--border-subtle);
   border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
 }

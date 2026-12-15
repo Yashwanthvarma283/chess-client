@@ -280,3 +280,112 @@ export interface AuthUser {
   settings?: Record<string, unknown>;
   createdAt: number;
 }
+
+export type GmCoachId = 'magnus' | 'hikaru' | 'vishy' | 'judit' | 'tal';
+
+export interface GmCoachProfile {
+  id: GmCoachId;
+  name: string;
+  shortName: string;
+  title: 'GM';
+  peakRating: number;
+  country: string;
+  countryCode: string;
+  specialty: string;
+  tagline: string;
+  styleSummary: string;
+  accentHex: string;
+  surfaceHex: string;
+  voiceConfig: {
+    preferredVoiceNames: string[];
+    pitch: number;
+    rate: number;
+  };
+}
+
+export type LessonLevelNumber = 1 | 2 | 3 | 4;
+
+export interface LessonStep {
+  ply: number;
+  moveNumber: number;
+  color: 'w' | 'b';
+  san: string;
+  from: string;
+  to: string;
+  fenBefore: string;
+  fenAfter: string;
+  tag: 'mainline' | 'trap' | 'refutation' | 'sideline';
+  title: string;
+  explanation: string;
+  coachTip: string;
+  targetSquares?: string[];
+}
+
+export type QuizChallenge =
+  | {
+      id: string;
+      kind: 'play-move';
+      prompt: string;
+      subPrompt: string;
+      fen: string;
+      orientation: 'white' | 'black';
+      expectedSan: string;
+      acceptableSans?: string[];
+      fromSquare: string;
+      toSquare: string;
+      hintText: string;
+      successExplanation: string;
+      wrongExplanation: string;
+    }
+  | {
+      id: string;
+      kind: 'choice';
+      prompt: string;
+      subPrompt: string;
+      fen: string;
+      orientation: 'white' | 'black';
+      options: string[];
+      correctIndex: number;
+      hintText: string;
+      successExplanation: string;
+      wrongExplanation: string;
+    };
+
+export interface OpeningLevel {
+  level: LessonLevelNumber;
+  key: 'foundations' | 'mainline' | 'traps' | 'mastery';
+  title: string;
+  subtitle: string;
+  objective: string;
+  /** Ordered sequence of moves taught in this level (from starting position) */
+  steps: LessonStep[];
+  /** Number of intro moves auto-played or highlighted before the branch focus */
+  focusStartPly: number;
+  /** Whether the user is prompted to play their color's moves step-by-step */
+  drillMode: boolean;
+  quiz: QuizChallenge[];
+}
+
+export interface OpeningCurriculum {
+  lessonId: string;
+  levels: [OpeningLevel, OpeningLevel, OpeningLevel, OpeningLevel];
+}
+
+export interface LevelProgressRecord {
+  lessonCompleted: boolean;
+  quizCompleted: boolean;
+  bestQuizScore: number;
+  quizTotal: number;
+  stars: 0 | 1 | 2 | 3;
+  updatedAt: number;
+}
+
+export interface CurriculumProgressState {
+  selectedGmId: GmCoachId;
+  voiceEnabled: boolean;
+  autoNarrate: boolean;
+  voiceRate: number;
+  xp: number;
+  /** keyed by `${lessonId}:${level}` */
+  levels: Record<string, LevelProgressRecord>;
+}
